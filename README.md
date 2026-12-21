@@ -68,8 +68,10 @@ NTFS stick.
   checked against what is left; files that do not fit are skipped and
   recorded, keeping 2 GiB free on the system disk and 64 MiB elsewhere.
 
-> Status: early development. Tested on Windows Server 2025, Arch Linux and
-> macOS; expect rough edges.
+> Status: early development; expect rough edges. Tested on Windows 11 25H2
+> and Windows Server 2025 (SANS triage with memory, 0 errors), Arch Linux
+> (SANS with the executable inventory) and macOS 27. The Windows 7 / 2008 R2
+> binary is built and its imports checked, but not yet run on those systems.
 
 ## USB stick layout
 
