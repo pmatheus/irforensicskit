@@ -5,7 +5,7 @@
 
   -Stick     drive or folder holding windows\irkit.exe, artifacts\, tools\
   -Results   where to write results (C:\vagrant\results\<label>)
-  -Tests     subset to run: cli,collect,exit,second,user (default all but user)
+  -Tests     subset to run: cli,collect,exit,second,vss,user (default: the first four)
 #>
 param(
   [string]$Stick = 'D:\',
@@ -144,6 +144,66 @@ if ($Tests -contains 'second') {
   $r = Invoke-Irkit 'collect-second' @('collect', '-p', 'triage-no-memory', '-d', $SecondDest, '--case', 'WIN-E', '--examiner', 'agent', '-y', '--json') 7200
   $r.system_volume_warning = [bool](Select-String -Path (Join-Path $Results 'collect-second.*'), (Join-Path $Results 'plan-second.*') -Pattern 'system volume|system drive' -Quiet)
   $summary.collect_second = Get-CollectionReport $SecondDest 'second'
+}
+if ($Tests -contains 'vss') {
+  # An intruder's clean-up with a shadow copy on each side of it:
+  #   copy 1  a machine-wide PowerShell profile exists, the PowerShell log has events
+  #           ...the profile is deleted and the log is cleared...
+  #   copy 2  taken after the clean-up
+  # The collection must bring back the profile and the earlier log from copy 1,
+  # store nothing twice, and leave no drive letter behind.
+  $vssDest = 'E:\vss'
+  if (Test-Path $vssDest) { Remove-Item $vssDest -Recurse -Force }
+  New-Item -ItemType Directory -Force $vssDest | Out-Null
+  $profilePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\profile.ps1"
+  Set-Content $profilePath "# irkit shadow copy test $(Get-Date -Format o)"
+  powershell -NoProfile -Command "Write-Output 'irkit shadow copy marker'" | Out-Null
+  $created = @()
+  $created += ([wmiclass]'Win32_ShadowCopy').Create('C:\', 'ClientAccessible')
+  Remove-Item $profilePath -Force
+  wevtutil cl 'Windows PowerShell'
+  $created += ([wmiclass]'Win32_ShadowCopy').Create('C:\', 'ClientAccessible')
+  $lettersBefore = ([IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name }) -join ' '
+  $r = Invoke-Irkit 'collect-vss' @('collect', '-a', 'win.persistence_extra', '-a', 'win.evtx', '-a', 'kape.registryhivessystem', '-a', 'kape._mft',
+                                    '-a', 'win.shadow_copies', '-d', $vssDest, '--case', 'WIN-VSS', '--examiner', 'agent', '-y', '--json') 3600
+  $r.create_results = @($created | ForEach-Object { "$($_.ReturnValue) $($_.ShadowID)" })
+  $r.letters_before = $lettersBefore
+  $r.letters_after = ([IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name }) -join ' '
+  $r.dos_devices_after = @(cmd /c 'fsutil fsinfo drives')
+  $ev = @(Get-Content (Join-Path $Results 'collect-vss.stdout') | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json } catch {} })
+  $r.info = @($ev | Where-Object { $_.event -eq 'info' } | ForEach-Object { $_.message })
+  $r.error_events = @($ev | Where-Object { $_.event -eq 'error' } | ForEach-Object { $_.message })
+  $r.warnings = @($ev | Where-Object { $_.event -eq 'warning' } | Select-Object -First 15 | ForEach-Object { $_.message })
+  $r.phases = @($ev | Where-Object { $_.event -eq 'phase' } | ForEach-Object { $_.name })
+  $r.finished = $ev | Where-Object { $_.event -eq 'finished' } | Select-Object -Last 1
+  $dir = Get-ChildItem $vssDest -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if ($dir -and (Test-Path (Join-Path $dir.FullName 'manifest.json'))) {
+    $m = Get-Content (Join-Path $dir.FullName 'manifest.json') -Raw | ConvertFrom-Json
+    $r.live_has_profile = [bool](@($m.files | Where-Object { "$($_.source)" -like '*v1.0\profile.ps1' -and $_.stored }).Count)
+    $shadowFiles = @($m.shadow_copies | ForEach-Object { $_.files })
+    $r.shadow_copies = @($m.shadow_copies | ForEach-Object { [ordered]@{
+      device = $_.device; volume = $_.volume; created_utc = $_.created_utc; examined = $_.examined; stored = $_.stored
+      identical = $_.identical; errors = $_.errors; bytes_stored = $_.bytes_stored; error = $_.error
+      identical_list = "$($_.identical_list.stored)"; raw = @($_.files | Where-Object { $_.method -eq 'raw' } | ForEach-Object { "$($_.source) $($_.size)" })
+      sample = @($_.files | Select-Object -First 6 | ForEach-Object { "$($_.source)" }) } })
+    $r.profile_versions = @($shadowFiles | Where-Object { "$($_.source)" -like '*v1.0\profile.ps1' } | ForEach-Object { "$($_.source) -> $($_.stored)" })
+    $r.powershell_log_versions = @($shadowFiles | Where-Object { "$($_.source)" -like '*\Windows PowerShell.evtx' } | ForEach-Object { "$($_.source) $($_.size)" })
+    # No content stored twice: every stored hash is unique across live and shadow copies.
+    $hashes = @(@($m.files) + $shadowFiles | Where-Object { $_.stored -and $_.sha256 } | ForEach-Object { $_.sha256 })
+    $r.stored_hashes = $hashes.Count
+    $r.shadow_hashes_also_live = @($shadowFiles | Where-Object { $_.sha256 -and (@($m.files | Where-Object sha256 -eq $_.sha256).Count -gt 0) }).Count
+    $r.hash_checks = @($shadowFiles | Where-Object { $_.stored } | Get-Random -Count ([math]::Min(4, $shadowFiles.Count)) | ForEach-Object {
+      $p = Join-Path $dir.FullName "$($_.stored)"
+      $h = if (Test-Path -LiteralPath $p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower() } else { 'MISSING' }
+      [ordered]@{ stored = "$($_.stored)"; match = ($h -eq $_.sha256) } })
+    $csv = Get-ChildItem $dir.FullName -Recurse -Filter identical.csv | Select-Object -First 1
+    if ($csv) { $r.identical_csv_head = @(Get-Content $csv.FullName -TotalCount 4 | ForEach-Object { "$_" }) }
+    $summary.collect_vss = Get-CollectionReport $vssDest 'vss'
+  }
+  # Remove only the shadow copies this test created.
+  foreach ($c in $created) {
+    if ($c.ShadowID) { Get-WmiObject Win32_ShadowCopy | Where-Object { $_.ID -eq $c.ShadowID } | ForEach-Object { $_.Delete() } }
+  }
 }
 $summary | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Results 'summary.json') -Encoding UTF8
 $summary | ConvertTo-Json -Depth 8

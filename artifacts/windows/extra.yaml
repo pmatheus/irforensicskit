@@ -46,3 +46,36 @@ artifacts:
       - { path: 'C:\', mask: 'pagefile.sys' }
       - { path: 'C:\', mask: 'swapfile.sys' }
       - { path: 'C:\', mask: 'hiberfil.sys' }
+
+  - id: win.shadow_copies
+    name: Volume shadow copies (earlier versions of everything selected)
+    category: File system
+    os: [windows]
+    description: Repeats the selected file collection on every existing shadow copy and keeps each earlier version that differs from what was already collected.
+    details: |
+      Windows keeps earlier states of a volume for restore points, backups and
+      "Previous Versions". An intruder who cleared event logs, deleted a tool
+      or edited the registry last week rarely thought of them: the older log,
+      the deleted file and the earlier hive are often still in a shadow copy.
+
+      With this ticked, every file source of the other ticked artifacts is
+      looked up in each shadow copy, newest first:
+      - a file whose content was already collected (same SHA-256) is not
+        stored again; it is listed in `shadow/<copy>/identical.csv` with its
+        hash, so the timeline still shows it existed unchanged at that date;
+      - a file that differs, or that no longer exists on the live system, is
+        stored under `shadow/<copy>/`;
+      - `$MFT`, `$UsnJrnl:$J` and `$LogFile` of each shadow copy are read too
+        when those artifacts are ticked.
+
+      Nothing is created or changed on the examined disk: only existing shadow
+      copies are read, through a drive letter that lives in memory for the
+      length of the pass. Administrator rights are needed. The size is not in
+      the estimate, because it depends on how much changed between copies.
+    shadow_copies: true
+    commands:
+      - { name: vssadmin_list_shadows.txt, run: ['%SystemRoot%\System32\vssadmin.exe', list, shadows] }
+      - { name: vssadmin_list_shadowstorage.txt, run: ['%SystemRoot%\System32\vssadmin.exe', list, shadowstorage] }
+    references:
+      - https://learn.microsoft.com/en-us/windows/win32/vss/volume-shadow-copy-service-overview
+      - https://ericzimmerman.github.io/KapeDocs/#!Pages%5C2.-Getting-started.md

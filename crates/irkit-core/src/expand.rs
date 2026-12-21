@@ -57,7 +57,26 @@ pub fn expand_tokens(raw: &str) -> String {
 /// All regular files a source refers to. Symlinks and special files
 /// (devices, FIFOs, sockets) are never followed or returned.
 pub fn expand_source(src: &Source, exclude: Option<&Path>) -> Vec<PathBuf> {
-    let expanded = expand_tokens(&src.path);
+    expand_pattern(expand_tokens(&src.path), src, exclude)
+}
+
+/// [`expand_source`] on another copy of a volume: a source on drive `from`
+/// is looked up on drive `to` (where a shadow copy of `from` is mounted).
+/// A source on any other drive yields nothing.
+pub fn expand_source_on(src: &Source, exclude: Option<&Path>, from: char, to: char) -> Vec<PathBuf> {
+    match rebase_drive(&expand_tokens(&src.path), from, to) {
+        Some(pattern) => expand_pattern(pattern, src, exclude),
+        None => Vec::new(),
+    }
+}
+
+/// `C:/Users/x` with (`C`, `Z`) -> `Z:/Users/x`; `None` for another drive.
+pub fn rebase_drive(path: &str, from: char, to: char) -> Option<String> {
+    let b = path.as_bytes();
+    (b.len() >= 2 && b[1] == b':' && (b[0] as char).eq_ignore_ascii_case(&from)).then(|| format!("{to}{}", &path[1..]))
+}
+
+fn expand_pattern(expanded: String, src: &Source, exclude: Option<&Path>) -> Vec<PathBuf> {
     // A path ending in a separator names folders only: a wildcard such as
     // `C:\Windows\SysWOW64\*\` must not pick up the files next to them.
     let dirs_only = expanded.ends_with(['/', '\\']);
@@ -213,6 +232,13 @@ pub fn relative_dest(path: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rebase_only_the_matching_drive() {
+        assert_eq!(rebase_drive("C:/Users/*/NTUSER.DAT", 'c', 'Z').as_deref(), Some("Z:/Users/*/NTUSER.DAT"));
+        assert_eq!(rebase_drive("D:/data", 'C', 'Z'), None);
+        assert_eq!(rebase_drive("/etc/passwd", 'C', 'Z'), None);
+    }
 
     #[test]
     fn user_token_becomes_wildcard() {

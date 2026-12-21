@@ -9,6 +9,8 @@ BIN=<dir> ARTS=<dir> tests/vm/run-windows.sh stick win2025   # optional: a saved
 tests/vm/run-windows.sh stick win2025         # copy exe + artifacts/, rebuild ISO, swap DVD
 tests/vm/run-windows.sh tests win2025         # CLI, collect+memory, exit codes, E: disk
 TESTS=cli,exit tests/vm/run-windows.sh tests win2025         # subset
+TESTS=vss tests/vm/run-windows.sh tests win2025              # shadow copies (below)
+TESTS=collect DEST='E:\\\\triage' tests/vm/run-windows.sh tests win2025   # collect to E: instead of C:
 tests/vm/run-windows.sh logon win2025         # console logon of irkituser (for the GUI)
 tests/vm/run-windows.sh gui win2025           # start irkit-gui.exe, screenshot
 CLICKS="1150,135" SHOT=name tests/vm/run-windows.sh click win2025   # click + screenshot
@@ -17,6 +19,17 @@ CLICKS="1150,135" SHOT=name tests/vm/run-windows.sh click win2025   # click + sc
 Results land in `tests/vm/results/<label>/summary.json` (plus each command's
 stdout/stderr and the collected output without memory.raw or files over 50 MB);
 screenshots in `tests/vm/screens/`.
+
+## Shadow copy test (`TESTS=vss`)
+
+Plays an intruder's clean-up with a shadow copy on each side of it: a
+machine-wide PowerShell profile is written and a shadow copy of C: is taken;
+the profile is deleted and the "Windows PowerShell" event log is cleared; a
+second shadow copy is taken. The collection (`win.persistence_extra`,
+`win.evtx`, system hives, `$MFT`, plus `win.shadow_copies`) must then store
+the deleted profile and the earlier log from the first copy, store no content
+twice, and leave no drive letter behind. The test deletes the two shadow
+copies it created. It writes to `E:\vss`.
 
 ## Lab layout (`/home/user/hd10tb/irkit-test`)
 

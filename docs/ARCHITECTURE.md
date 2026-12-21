@@ -15,14 +15,52 @@
 ## Crates
 
 - `irkit-core`: catalog (YAML), path expansion, planning (sizes, free space,
-  FAT limit, system-volume warning), collection (memory → live → files),
-  hashing, manifest, KapeFiles importer.
+  FAT limit, system-volume warning), collection (memory → live → files →
+  shadow copies → executables), hashing, manifest, KapeFiles importer.
 - `irkit-cli`: `irkit` binary: CLI subcommands and the TUI.
 - `irkit-gui`: `irkit-gui` binary: Slint UI over the same core.
 
 Front-ends never collect anything themselves; they build a `Selection`, ask
 core for a `Plan`, and run `collect::run` with an event callback. The same
 events go to `events.ndjson`, so a GUI run and a CLI run leave identical records.
+
+## Parallel work in the collector
+
+`collect::run` keeps one rule: worker threads only read, hash and write
+files; the calling thread owns the records, the counters and the events. So
+the manifest lists files in plan order whatever the order they finished in,
+and front-ends still get their events from a single thread.
+
+- Live commands: up to four at a time (they do not depend on each other).
+- Files: up to four at a time, each worker with its own 1 MiB buffer. Files of
+  64 MiB or more take a lock so that only one large file is read at a time
+  (a spinning source disk would seek back and forth otherwise). A file that
+  cannot be opened goes back to the calling thread, which reads it with the
+  raw NTFS reader.
+- Free space is checked per file against what the other workers are still
+  writing.
+- Memory: the image is hashed on a thread of its own while the rest runs.
+- `IRKIT_WORKERS` sets the number of workers (1 = one at a time).
+
+SHA-256, SHA-1 and MD5 are compiled for speed (`opt-level = 3`) while the
+rest of the binary is compiled for size.
+
+## Volume shadow copies
+
+`shadow.rs` lists the copies (WMI through PowerShell, `vssadmin` as fallback,
+reading only the parts of its output that do not change with the display
+language) and gives one a drive letter with `DefineDosDevice`: an in-memory
+name for `\Device\HarddiskVolumeShadowCopyN`, not broadcast to Explorer and
+removed when the pass over that copy ends. The glob expansion and the raw
+NTFS reader then work on it like on any drive.
+
+For each copy, newest first, every file source of the selection is expanded
+on that letter. A file is hashed where it is; it is stored under
+`shadow/<copy>/` only when no stored file has that SHA-256 yet (live files
+first, then newer copies), otherwise it becomes a line of `identical.csv`.
+Modification time and size are not used to skip files: a loaded registry hive
+changes without either moving. The manifest has one `shadow_copies` entry per
+copy with counts and the stored files; the size is not part of the estimate.
 
 ## Roadmap
 

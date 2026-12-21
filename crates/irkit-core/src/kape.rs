@@ -170,6 +170,7 @@ pub fn import_dir(dir: &Path) -> Result<Imported> {
                 live: None,
                 commands: Vec::new(),
                 scan: None,
+                shadow_copies: false,
                 references: p.references.clone(),
                 origin: Some("KapeFiles".into()),
             });

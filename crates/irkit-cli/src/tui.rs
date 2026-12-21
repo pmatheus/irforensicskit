@@ -238,6 +238,7 @@ impl App {
                     self.phase.clone_from(name);
                     self.log.push(format!("== {name}"));
                 }
+                Event::Info { message } => self.log.push(message.clone()),
                 Event::Warning { message } => {
                     self.warnings += 1;
                     self.log.push(format!("warn: {message}"));

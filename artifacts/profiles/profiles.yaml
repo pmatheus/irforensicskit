@@ -235,7 +235,8 @@ profiles:
       Everything in SANS triage, plus an inventory of every executable on the system
       with MD5, SHA-1, SHA-256, TLSH and ssdeep, a copy of every executable and
       script in user-writable folders (AppData, Temp, ProgramData, /tmp, home folders),
-      pagefile/swapfile/hiberfil on Windows, and cloud/AI/developer credential files
+      pagefile/swapfile/hiberfil and the earlier versions kept in volume shadow
+      copies on Windows, and cloud/AI/developer credential files
       (to know what to rotate; the output then holds live secrets).
       Use when the destination has room and you expect to hunt for malware offline.
     memory: true
@@ -243,6 +244,7 @@ profiles:
     artifacts:
       - win.iis_logs
       - win.memory_files
+      - win.shadow_copies
       - dev.credential_files
       - win.executables.hashes
       - win.executables.user_writable

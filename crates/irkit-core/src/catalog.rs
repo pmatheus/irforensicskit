@@ -153,6 +153,10 @@ pub struct Artifact {
     /// Executable scan: hash (and optionally copy) every executable found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scan: Option<BinaryScan>,
+    /// Repeat the file sources of every selected artifact on each existing
+    /// volume shadow copy and keep the versions that differ (Windows).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shadow_copies: bool,
     /// Documentation links for analysts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<String>,
@@ -268,7 +272,7 @@ impl Catalog {
             if !seen.insert(a.id.as_str()) {
                 bail!("duplicate artifact id `{}`", a.id);
             }
-            if a.sources.is_empty() && a.live.is_none() && a.scan.is_none() && a.commands.is_empty() {
+            if a.sources.is_empty() && a.live.is_none() && a.scan.is_none() && a.commands.is_empty() && !a.shadow_copies {
                 bail!("artifact `{}` has no sources, live collector, commands or scan", a.id);
             }
         }

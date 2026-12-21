@@ -97,6 +97,12 @@ pub fn build(catalog: &Catalog, sel: &Selection, dest: &Path, exclude: Option<&P
                 files.push(PlannedFile { artifact: a.id.clone(), path, size });
             }
         }
+        if a.shadow_copies {
+            warnings.push(
+                "shadow copies are not in the size estimate: each earlier version that differs from what was already collected is stored"
+                    .to_string(),
+            );
+        }
         for c in &a.commands {
             // Output is small; the program may not exist here.
             if c.run.first().and_then(|p| crate::commands::resolve_program(p)).is_some() {
@@ -199,12 +205,12 @@ pub fn build(catalog: &Catalog, sel: &Selection, dest: &Path, exclude: Option<&P
     }
 }
 
-fn is_missing(e: &anyhow::Error) -> bool {
+pub(crate) fn is_missing(e: &anyhow::Error) -> bool {
     let m = format!("{e:#}");
     m.contains("not found") || m.contains("no data stream")
 }
 
-fn dedupe_key(p: &Path) -> String {
+pub(crate) fn dedupe_key(p: &Path) -> String {
     let s = p.to_string_lossy().replace('\\', "/");
     if cfg!(any(windows, target_os = "macos")) {
         s.to_lowercase()

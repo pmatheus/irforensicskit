@@ -266,6 +266,8 @@ struct Update {
     items: usize,
     warnings: usize,
     errors: usize,
+    /// Warning and error lines so far: what a step is charged with.
+    problems: usize,
     finished: Option<Finished>,
 }
 
@@ -285,8 +287,8 @@ struct RunState {
     /// Phase key of each step shown, in order.
     step_keys: Vec<&'static str>,
     active: Option<usize>,
-    errors_at_phase_start: usize,
-    errors: usize,
+    problems_at_phase_start: usize,
+    problems: usize,
     samples: VecDeque<(Instant, u64)>,
 }
 
@@ -294,10 +296,11 @@ thread_local! {
     static RUN: RefCell<RunState> = RefCell::new(RunState::default());
 }
 
-const STEPS: [(&str, &str, &str); 4] = [
+const STEPS: [(&str, &str, &str); 5] = [
     ("memory", "Physical memory", "Capturing physical memory"),
     ("live", "Live state", "Recording live state"),
     ("files", "Files", "Copying files"),
+    ("shadow", "Shadow copies", "Comparing shadow copies"),
     ("binaries", "Executables", "Hashing executables"),
 ];
 
@@ -313,9 +316,11 @@ fn set_step(ui: &AppWindow, index: usize, state: i32, detail: &str) {
 /// Close the step that was running: done, or done with the errors it had.
 fn close_active(ui: &AppWindow, run: &mut RunState) {
     if let Some(i) = run.active.take() {
-        let errs = run.errors.saturating_sub(run.errors_at_phase_start);
-        if errs > 0 {
-            set_step(ui, i, 3, &format!("{} error{}", count(errs), if errs == 1 { "" } else { "s" }));
+        // Files that could not be read come as warnings and count as errors
+        // in the end: a step is charged with every warning and error it logged.
+        let n = run.problems.saturating_sub(run.problems_at_phase_start);
+        if n > 0 {
+            set_step(ui, i, 3, &format!("{} problem{}", count(n), if n == 1 { "" } else { "s" }));
         } else {
             set_step(ui, i, 2, "done");
         }
@@ -325,7 +330,7 @@ fn close_active(ui: &AppWindow, run: &mut RunState) {
 fn apply_update(ui: &AppWindow, u: Update) {
     RUN.with(|run| {
         let mut run = run.borrow_mut();
-        run.errors = u.errors;
+        run.problems = u.problems;
         if !u.lines.is_empty() {
             let model = ui.get_log_lines();
             if let Some(log) = model.as_any().downcast_ref::<VecModel<LogLine>>() {
@@ -343,7 +348,7 @@ fn apply_update(ui: &AppWindow, u: Update) {
             close_active(ui, &mut run);
             if let Some(i) = run.step_keys.iter().position(|k| k == phase) {
                 run.active = Some(i);
-                run.errors_at_phase_start = u.errors;
+                run.problems_at_phase_start = u.problems;
                 set_step(ui, i, 1, "in progress");
             }
             if let Some((_, _, title)) = STEPS.iter().find(|(k, _, _)| k == phase) {
@@ -966,6 +971,7 @@ fn main() -> Result<()> {
                 sel.memory,
                 has(&|a| a.live.is_some() || !a.commands.is_empty()),
                 has(&|a| !a.sources.is_empty()),
+                has(&|a| a.shadow_copies),
                 has(&|a| a.scan.is_some()),
             ];
             let shown: Vec<usize> = (0..STEPS.len()).filter(|&i| wanted[i]).collect();
@@ -1023,7 +1029,7 @@ fn main() -> Result<()> {
                 }
 
                 let mut pending = Update::default();
-                let (mut items, mut warnings, mut errors) = (0usize, 0usize, 0usize);
+                let (mut items, mut warnings, mut errors, mut problems) = (0usize, 0usize, 0usize, 0usize);
                 let mut counting = false;
                 let mut last = Instant::now();
                 let res = collect::run(&cat, &sel, &p, &opts, &cancel, |e| {
@@ -1047,12 +1053,15 @@ fn main() -> Result<()> {
                             pending.status = Some(current.clone());
                             pending.bytes = Some((*done_bytes, *total_bytes));
                         }
+                        Event::Info { message } => pending.lines.push((0, message.clone())),
                         Event::Warning { message } => {
                             warnings += 1;
+                            problems += 1;
                             pending.lines.push((2, format!("warning  {message}")));
                         }
                         Event::Error { message } => {
                             errors += 1;
+                            problems += 1;
                             pending.lines.push((3, format!("error    {message}")));
                         }
                         Event::Finished { output_dir, files, errors: total_errors, bytes, cancelled } => {
@@ -1083,7 +1092,7 @@ fn main() -> Result<()> {
                     if force || last.elapsed() >= Duration::from_millis(120) {
                         last = Instant::now();
                         let mut u = std::mem::take(&mut pending);
-                        (u.items, u.warnings, u.errors) = (items, warnings, errors);
+                        (u.items, u.warnings, u.errors, u.problems) = (items, warnings, errors, problems);
                         send(u);
                     }
                 });
@@ -1093,6 +1102,7 @@ fn main() -> Result<()> {
                         items,
                         warnings,
                         errors: errors + 1,
+                        problems: problems + 1,
                         finished: Some(Finished {
                             out_dir: dest.display().to_string(),
                             items,

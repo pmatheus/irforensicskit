@@ -11,6 +11,7 @@ pub mod live;
 pub mod memory;
 pub mod plan;
 pub mod raw;
+pub mod shadow;
 pub mod system;
 
 use std::path::{Path, PathBuf};

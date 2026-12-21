@@ -96,6 +96,10 @@ struct SelectArgs {
     /// Skip memory even if the profile includes it.
     #[arg(long)]
     no_memory: bool,
+    /// Windows: also look up the selection in every volume shadow copy and
+    /// keep the earlier versions that differ (same as `-a win.shadow_copies`).
+    #[arg(long)]
+    vss: bool,
     /// Where to write the evidence (default: `evidencias/` next to the binary).
     #[arg(long, short = 'd')]
     dest: Option<PathBuf>,
@@ -283,7 +287,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
 }
 
 fn resolve(cat: &Catalog, sel: &SelectArgs) -> Result<(irkit_core::Selection, PathBuf)> {
-    let mut s = cat.resolve(Os::current(), sel.profile.as_deref(), &sel.artifacts)?;
+    let mut ids = sel.artifacts.clone();
+    if sel.vss {
+        ids.push("win.shadow_copies".into());
+    }
+    let mut s = cat.resolve(Os::current(), sel.profile.as_deref(), &ids)?;
     if sel.memory {
         s.memory = true;
     }
@@ -321,6 +329,7 @@ fn print_event(e: &Event) {
         Event::Started { output_dir } => eprintln!("-> writing to {}", output_dir.display()),
         Event::Phase { name } => eprintln!("== {name}"),
         Event::Progress { .. } => {}
+        Event::Info { message } => eprintln!("  {message}"),
         Event::Warning { message } => eprintln!("  warn: {message}"),
         Event::Error { message } => eprintln!("  ERROR: {message}"),
         Event::Finished { output_dir, files, errors, bytes, cancelled } => {

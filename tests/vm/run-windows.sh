@@ -14,7 +14,9 @@
 #           (coordinates of the screenshot) and take a screenshot
 #   all     build, stick, tests, logon, gui (default)
 #
-# Env: TESTS="cli,collect,exit,second" to run a subset; LAB=lab-ts;
+# Env: TESTS="cli,collect,exit,second" to run a subset ("vss" is the shadow
+#      copy test, not in the default set); DEST=E:\\out to collect to
+#      another folder than C:\\irkit-out; LAB=lab-ts;
 #      BIN=<dir with irkit.exe, irkit-gui.exe> ARTS=<artifacts dir> for the stick step.
 # Requires: the VM is up (`vagrant up` in $LABDIR/vagrant/<vm>), a 20 GB disk
 # formatted NTFS as E: for the "second" test (see NOTES.md), and for "gui" an
@@ -58,7 +60,7 @@ tests() {
   scp -q "$HERE/guest-tests.ps1" "$LAB:$VAGDIR/guest-tests.ps1"
   local list
   list=$(echo "$TESTS" | sed "s/[^,]*/'&'/g")
-  vag "timeout 10800 vagrant winrm -e -c \"powershell -NoProfile -ExecutionPolicy Bypass -File C:\\\\vagrant\\\\guest-tests.ps1 -Stick D:\\\\ -Results C:\\\\vagrant\\\\results\\\\$LABEL -Tests $TESTS\"" \
+  vag "timeout 10800 vagrant winrm -e -c \"powershell -NoProfile -ExecutionPolicy Bypass -File C:\\\\vagrant\\\\guest-tests.ps1 -Stick D:\\\\ -Results C:\\\\vagrant\\\\results\\\\$LABEL ${DEST:+-Dest $DEST }-Tests $TESTS\"" \
     > "$HERE/results-$LABEL.log" 2>&1 || true
   mkdir -p "$HERE/results"
   # Bring back logs, manifests and events only; the collected files and the

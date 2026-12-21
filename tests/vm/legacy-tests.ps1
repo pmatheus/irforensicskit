@@ -58,4 +58,31 @@ $ram = (Get-WmiObject Win32_ComputerSystem).TotalPhysicalMemory
 Write-Output "physical RAM: $ram"
 
 Show 'errors'
-Get-Content "$dir\events.ndjson" | Where-Object { $_ -match '"Error"|"Warning"' } | Select-Object -First 15
+Get-Content "$dir\events.ndjson" | Where-Object { $_ -match '"event":"(error|warning)"' } | Select-Object -First 15
+
+# An intruder's clean-up with a shadow copy on each side of it (see NOTES.md).
+Show 'shadow copies'
+$mark = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\profile.ps1"
+Set-Content $mark '# irkit shadow copy test'
+$c1 = ([wmiclass]'Win32_ShadowCopy').Create('C:\', 'ClientAccessible')
+Remove-Item $mark -Force
+wevtutil cl 'Windows PowerShell'
+$c2 = ([wmiclass]'Win32_ShadowCopy').Create('C:\', 'ClientAccessible')
+Write-Output "created: $($c1.ReturnValue) $($c2.ReturnValue)"
+$before = (cmd /c 'fsutil fsinfo drives') -join ' '
+$t0 = Get-Date
+& $exe collect -a 'win.persistence_extra,win.evtx,kape.registryhivessystem,kape._mft' --vss -y -d C:\ev-vss --case LEGACYVSS 2>&1 | Select-Object -Last 6
+Write-Output ("vss_exit=$LASTEXITCODE seconds={0:N0}" -f ((Get-Date) - $t0).TotalSeconds)
+Write-Output "drives before: $before"
+Write-Output ("drives after:  " + ((cmd /c 'fsutil fsinfo drives') -join ' '))
+$v = Get-ChildItem C:\ev-vss | Where-Object { $_.PSIsContainer } | Sort-Object LastWriteTime | Select-Object -Last 1
+if ($v) {
+  $wanted = 'profile.ps1', 'Windows PowerShell.evtx', 'identical.csv', '$MFT'
+  Get-ChildItem "$($v.FullName)\shadow" -Recurse -ErrorAction SilentlyContinue |
+    Where-Object { -not $_.PSIsContainer -and ($wanted -contains $_.Name) } |
+    ForEach-Object { "{0,12} {1}" -f $_.Length, $_.FullName.Substring($v.FullName.Length) }
+  Get-Content "$($v.FullName)\events.ndjson" | Where-Object { $_ -match '"event":"(info|error)"' } | Select-Object -First 8
+}
+foreach ($c in $c1, $c2) {
+  if ($c.ShadowID) { Get-WmiObject Win32_ShadowCopy | Where-Object { $_.ID -eq $c.ShadowID } | ForEach-Object { $_.Delete() } }
+}

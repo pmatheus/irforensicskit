@@ -25,13 +25,20 @@ NTFS stick.
   `$UsnJrnl:$J` (leading sparse part skipped), `$Secure:$SDS`, Amcache, SRUM
   and the event logs are read straight from the NTFS volume when a normal
   copy is refused.
+- **Earlier versions from volume shadow copies** (Windows, like KAPE's
+  `--vss`): with "Volume shadow copies" ticked, everything else you selected
+  is looked up in each existing shadow copy. A log that was cleared, a file
+  that was deleted or a hive as it was last week is stored when its content
+  differs from what was already collected; unchanged files are only listed
+  with their hash. `$MFT` and `$UsnJrnl:$J` of each copy are read too.
+  Nothing is created on the examined disk.
 - **Live state from the system's own tools**: network connections with their
   process, DNS cache, ARP, routes, port proxies, firewall rules, logged-on
   sessions, services and drivers, WMI subscriptions, named pipes, Defender
   exclusions, BITS jobs (Windows); sockets, kernel modules and taint, eBPF
   programs, deleted-but-running binaries, systemd units (Linux); background
   task items (`sfltool dumpbtm`), system extensions, profiles (macOS).
-  Programs are called by absolute path, each with a timeout.
+  Programs are called by absolute path, each with a timeout, a few at a time.
 - **AI-era evidence**: transcripts, command history, settings, hooks,
   permissions and MCP servers of AI coding agents (Claude Code, Codex, Gemini
   CLI, Copilot, Cursor, Cline, Roo, OpenCode, Aider, Goose, Windsurf, Kiro),
@@ -80,7 +87,9 @@ NTFS stick.
 > Status: early development; expect rough edges. Tested on Windows 11 25H2
 > and Windows Server 2025 (SANS triage with memory, 0 errors), Arch Linux
 > (SANS with the executable inventory), macOS 27, and the legacy binary on
-> Windows Server 2012 R2 (Basic with memory, 0 errors). Windows 7 / 2008 R2
+> Windows Server 2012 R2 (Basic with memory, 0 errors). Shadow copy
+> collection was run on Windows Server 2025 and 2012 R2 (a deleted file and a
+> cleared event log recovered from the earlier copy). Windows 7 / 2008 R2
 > use the same binary and its imports are all present there, but it has not
 > been run on them yet.
 
@@ -113,6 +122,7 @@ irkit show sans                              # what a preset includes
 irkit plan -p sans -d E:\evidence            # dry run: sizes vs free space
 irkit collect -p sans -d E:\evidence --case IR-2026-014 --examiner "Name" -y
 irkit collect -p basic -a win.executables.hashes -d E:\evidence -y
+irkit collect -p sans --vss -d E:\evidence -y # plus earlier versions from shadow copies
 irkit collect -a live.processes,win.evtx --memory -d /mnt/usb -y --json
 irkit                                        # terminal UI
 ```
@@ -127,15 +137,23 @@ Output:
   memory/memory.raw | memory.lime     + tool log (+ kernel symbol files on Linux)
   live/system.json, processes.json
   files/C/Windows/...  |  files/etc/...    ($UsnJrnl:$J is stored as $UsnJrnl_$J)
+  shadow/<shadow copy>_<UTC>/C/...          earlier versions that differ
+  shadow/<shadow copy>_<UTC>/identical.csv  files unchanged in that copy, with SHA-256
   binaries/<artifact>/inventory.csv, inventory.jsonl
   binaries/store/<sha256[..2]>/<sha256>     executable copies, when chosen
   events.ndjson
   manifest.json, manifest.json.sha256
 ```
 
-Order of collection follows volatility: memory, then live state, then files.
-The destination is never inside the paths being collected, and irkit warns
-when it is on the system volume.
+Order of collection follows volatility: memory, then live state, then files,
+then shadow copies, then the executable inventory. The destination is never
+inside the paths being collected, and irkit warns when it is on the system
+volume.
+
+Up to four live commands run at a time and up to four files are copied at a
+time (files of 64 MiB or more go one by one); the manifest keeps the order of
+the plan either way. The memory image is hashed while the rest is collected.
+`IRKIT_WORKERS=1` makes it strictly one at a time, for a fragile host.
 
 ## Memory
 
@@ -155,7 +173,7 @@ when it is on the system volume.
 | Basic collection | no | Live state, plus on Windows: all registry hives (SYSTEM, SOFTWARE, SAM, SECURITY, NTUSER, UsrClass: ShellBags, BAM/DAM, UserAssist, ShimCache, USB, services, Run keys), event logs, Prefetch, Amcache, PCA, SRUM, LNK, jump lists, tasks, Recycle Bin, PowerShell history and profiles, WMI repository, Notepad tabs, RDP cache, BITS queue, `$MFT`, `$LogFile`, `$J`; `NTDS.dit` and SYSVOL on DCs. On Linux: logs, journal, auditd, accounts, shell history, SSH, cron, systemd, PAM/udev/module persistence, network config. On macOS: logs, launch items, background task items, TCC, quarantine, XProtect, profiles, accounts. Every OS: AI agents (30 days of transcripts), MCP, local LLMs, browser/IDE extensions, DevOps/IaC/CI configs and cloud agent logs, container inspect | 200 MB – 2 GB; more on heavy AI-agent users |
 | SANS triage | yes | Basic plus KAPE's `!SANS_Triage` and `ServerTriage` (browsers, cloud sync, remote-access tools, antivirus logs, messaging apps, Timeline, Windows Search, IIS/Exchange/SQL logs), full AI agent history, Linux/macOS browsers, containers, all of `/var/log` | 1 – 5 GB + RAM |
 | KAPE triage | yes | KAPE's `KapeTriage` and `ServerTriage` targets plus live state, DC files and AI agents | 1 – 4 GB + RAM |
-| Full + executables | yes | SANS triage plus every executable hashed (MD5, SHA-1, SHA-256, TLSH, ssdeep), executables in user-writable folders copied, pagefile/hiberfil, and cloud/AI/developer credential files (the output then holds live secrets) | large |
+| Full + executables | yes | SANS triage plus every executable hashed (MD5, SHA-1, SHA-256, TLSH, ssdeep), executables in user-writable folders copied, pagefile/hiberfil, earlier versions from volume shadow copies, and cloud/AI/developer credential files (the output then holds live secrets) | large |
 
 The 35 other KAPE compound targets (`ServerTriage`, `WebBrowsers`,
 `RemoteAdmin`, `CloudStorage_All`, `Exchange`…) are under "More presets".

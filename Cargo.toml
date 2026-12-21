@@ -34,3 +34,12 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# The binaries are built for size, but hashing is the hot loop of every copy
+# and of the executable inventory: these crates are built for speed.
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.sha1]
+opt-level = 3
+[profile.release.package.md-5]
+opt-level = 3
