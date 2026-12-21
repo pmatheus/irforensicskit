@@ -136,12 +136,11 @@ pub fn run(cmd: &LiveCommand, dir: &Path) -> Result<Option<CommandResult>> {
     }))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
     #[test]
-    #[cfg(unix)]
     fn runs_first_available_program_and_captures_output() {
         let d = tempfile::tempdir().unwrap();
         let cmd = LiveCommand {
@@ -157,7 +156,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
     fn kills_on_timeout_and_skips_missing() {
         let d = tempfile::tempdir().unwrap();
         let slow = LiveCommand { name: "s.txt".into(), run: vec!["/bin/sleep".into(), "5".into()], timeout_s: Some(1) };

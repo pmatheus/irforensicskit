@@ -7,6 +7,13 @@ destination you choose, with SHA-256 for every file and a manifest.
 Use it when imaging the whole disk is not possible or there is not enough
 space, and as the default way to capture memory.
 
+![irkit-gui on Windows Server 2025: preset cards, searchable artifact tree and description pane](docs/images/gui-windows.png)
+
+**Download**: the [latest release](https://github.com/pmatheus/irforensicskit/releases/latest)
+has `irkit-<version>-usb.zip`, a ready stick folder with the binaries for
+every system, WinPmem and AVML, and a `SHA256SUMS`. Unzip it onto an exFAT or
+NTFS stick.
+
 - **Presets with plain descriptions**: Memory only, Basic collection, SANS triage,
   KAPE triage, and Full + executables. Pick one, then add or remove single
   artifacts.
@@ -56,6 +63,10 @@ space, and as the default way to capture memory.
   over SSH and on Server Core: `1`–`5` presets, `/` search, space to toggle.
 - **CLI** for scripts and AI agents: `--json` everywhere, side-effect-free
   `plan`, NDJSON events, stable exit codes.
+- **Never fills the disk**: the plan compares the estimate with the real free
+  space (not macOS "purgeable" space), and during the copy every file is
+  checked against what is left; files that do not fit are skipped and
+  recorded, keeping 2 GiB free on the system disk and 64 MiB elsewhere.
 
 > Status: early development. Tested on Windows Server 2025, Arch Linux and
 > macOS; expect rough edges.
@@ -65,7 +76,7 @@ space, and as the default way to capture memory.
 ```
 irkit-usb/
   windows/irkit.exe, irkit-gui.exe    (arm64/ for Windows on ARM)
-  windows-legacy/irkit.exe            Windows 7 / Server 2008 R2 / 2012 R2
+  windows-legacy/irkit.exe            Windows 7 / 2008 R2 / 2012 R2 (CLI, TUI)
   linux/irkit, irkit-aarch64          static, any distribution
   linux/irkit-gui                     glibc 2.17+
   macos/irkit, irkit-gui              universal binary
@@ -208,8 +219,14 @@ cargo zigbuild --release --target x86_64-pc-windows-gnu -p irkit-cli -p irkit-gu
 cargo zigbuild --release --target x86_64-unknown-linux-musl -p irkit-cli
 ```
 
-The Windows 7 / Server 2008 R2 binary uses the tier-3
-`x86_64-win7-windows-msvc` target on nightly with `-Z build-std`.
+`scripts/package-usb.sh` builds every binary (Windows x64/ARM64/legacy, Linux
+x86_64/aarch64, macOS universal) and writes `dist/irkit-usb/` and
+`dist/irkit-<version>-usb.zip`. The Linux GUI links libfontconfig, so it is
+built over SSH on an x86_64 Linux host (`LINUX_GUI_HOST`).
+
+The Windows 7 / Server 2008 R2 / 2012 R2 binary (CLI and TUI) uses the
+tier-3 `x86_64-win7-windows-gnu` target on nightly with `-Z build-std`. It
+needs the Universal C Runtime (KB2999226, installed by Windows Update).
 `tests/vm/run-windows.sh` runs the Windows checks in Vagrant VMs.
 
 ## License

@@ -41,6 +41,14 @@ pub struct Plan {
 
 /// Free space kept in reserve for the manifest, logs and filesystem overhead.
 const HEADROOM: u64 = 64 * 1024 * 1024;
+/// Reserve when writing to the system volume: a full system disk can hang the
+/// host being examined.
+const SYSTEM_RESERVE: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Free space a collection must leave untouched on `dest`.
+pub fn reserve_bytes(dest: &system::DestInfo) -> u64 {
+    if dest.on_system_volume { SYSTEM_RESERVE } else { HEADROOM }
+}
 
 /// Time allowed for walking folders to estimate an executable copy.
 const SCAN_ESTIMATE_BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
@@ -152,14 +160,21 @@ pub fn build(catalog: &Catalog, sel: &Selection, dest: &Path, exclude: Option<&P
     if !system::is_elevated() {
         warnings.push("not running as administrator/root: protected files and memory will fail".into());
     }
+    if !system::full_disk_access() {
+        warnings.push(
+            "no Full Disk Access: macOS privacy protection blocks some files even for root (System Settings > Privacy & Security > Full Disk Access: add the terminal or irkit-gui)".into(),
+        );
+    }
 
     let file_bytes: u64 = estimates.iter().map(|e| e.bytes).sum();
     let total_bytes = file_bytes + memory_bytes;
-    let fits = destination.free_bytes.map(|free| total_bytes + HEADROOM <= free);
+    let reserve = reserve_bytes(&destination);
+    let fits = destination.free_bytes.map(|free| total_bytes + reserve <= free);
     if fits == Some(false) {
         warnings.push(format!(
-            "not enough space: needs ~{}, destination has {}",
-            system::human_bytes(total_bytes + HEADROOM),
+            "not enough space: needs ~{} (including {} kept free), destination has {}",
+            system::human_bytes(total_bytes + reserve),
+            system::human_bytes(reserve),
             system::human_bytes(destination.free_bytes.unwrap_or(0))
         ));
     }

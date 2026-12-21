@@ -11,3 +11,4 @@
 !/tools/windows/README.md
 !/tools/linux/README.md
 .DS_Store
+/tools/SHA256SUMS

@@ -24,7 +24,6 @@ walkdir = "2"
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 clap = { version = "4", features = ["derive"] }
 ratatui = "0.30"
-crossterm = "0.29"
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software"] }
 slint-build = "1.19"
 tempfile = "3"

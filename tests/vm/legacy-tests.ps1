@@ -1,0 +1,59 @@
+# Checks windows-legacy/irkit.exe on Windows 7 / Server 2008 R2 / 2012 R2.
+# PowerShell 2.0 compatible (no Get-FileHash, no Expand-Archive).
+# Expects the stick folder at C:\irkit (windows-legacy\, artifacts\, tools\).
+$ErrorActionPreference = 'Continue'
+$exe = 'C:\irkit\windows-legacy\irkit.exe'
+$dest = 'C:\ev'
+
+function Show($t) { Write-Output "== $t" }
+
+Show 'os'
+(Get-WmiObject Win32_OperatingSystem | Select-Object Caption, Version, CSDVersion | Format-List | Out-String).Trim()
+$ucrt = Test-Path "$env:windir\System32\ucrtbase.dll"
+Write-Output "ucrtbase.dll present: $ucrt"
+
+Show 'version'
+& $exe --version
+Write-Output "exit=$LASTEXITCODE"
+
+Show 'plan basic + memory'
+& $exe plan -p basic --memory -d $dest 2>&1 | Select-Object -Last 6
+Write-Output "exit=$LASTEXITCODE"
+
+Show 'collect basic + memory'
+$t0 = Get-Date
+& $exe collect -p basic --memory -y -d $dest --case LEGACY 2>&1 | Select-Object -Last 8
+$code = $LASTEXITCODE
+Write-Output ("collect_exit=$code seconds={0:N0}" -f ((Get-Date) - $t0).TotalSeconds)
+
+$out = Get-ChildItem $dest | Where-Object { $_.PSIsContainer } | Sort-Object LastWriteTime | Select-Object -Last 1
+if (-not $out) { Write-Output 'NO OUTPUT FOLDER'; exit 1 }
+$dir = $out.FullName
+Write-Output "out=$dir"
+
+Show 'manifest hash'
+$expected = (Get-Content "$dir\manifest.json.sha256").Split(' ')[0]
+$actual = ((certutil -hashfile "$dir\manifest.json" SHA256)[1] -replace ' ', '').ToLower()
+Write-Output "manifest_ok=$($expected -eq $actual)"
+
+Show 'magic'
+function Magic($p) {
+  $f = [IO.File]::OpenRead($p); $b = New-Object byte[] 4; [void]$f.Read($b, 0, 4); $f.Close()
+  [Text.Encoding]::ASCII.GetString($b)
+}
+$files = Get-ChildItem "$dir\files" -Recurse | Where-Object { -not $_.PSIsContainer }
+foreach ($n in 'SYSTEM', 'SOFTWARE', 'SAM', 'SECURITY', 'NTUSER.DAT', '$MFT') {
+  $f = $files | Where-Object { $_.Name -eq $n } | Select-Object -First 1
+  if ($f) { Write-Output ("{0,-12} {1,12} {2}" -f $n, $f.Length, (Magic $f.FullName)) } else { Write-Output "$n missing" }
+}
+$evtx = @($files | Where-Object { $_.Extension -eq '.evtx' }).Count
+Write-Output "evtx files: $evtx"
+
+Show 'memory'
+$m = Get-ChildItem "$dir\memory" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($m) { Write-Output "memory: $($m.Name) $($m.Length) bytes" } else { Write-Output 'memory: none' }
+$ram = (Get-WmiObject Win32_ComputerSystem).TotalPhysicalMemory
+Write-Output "physical RAM: $ram"
+
+Show 'errors'
+Get-Content "$dir\events.ndjson" | Where-Object { $_ -match '"Error"|"Warning"' } | Select-Object -First 15

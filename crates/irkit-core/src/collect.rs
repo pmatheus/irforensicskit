@@ -149,12 +149,24 @@ pub fn run(
     let total = plan.total_bytes;
     let mut done: u64 = 0;
     let mut errors = 0usize;
+    // Never fill the destination: a full system disk can hang the examined host.
+    let reserve = crate::plan::reserve_bytes(&plan.destination);
+    let short_of = |need: u64| crate::system::free_space(&out).filter(|free| *free < need.saturating_add(reserve));
+    let full_msg = |free: u64| {
+        format!(
+            "destination nearly full ({} free, {} kept in reserve)",
+            crate::system::human_bytes(free),
+            crate::system::human_bytes(reserve)
+        )
+    };
 
     // 1. memory (most volatile)
     let mut memory_record = None;
     if sel.memory && !cancel.load(Ordering::Relaxed) {
         emit(Event::Phase { name: "memory".into() });
-        match memory_phase(&out, opts, &mut emit) {
+        match short_of(plan.memory_bytes).map_or_else(|| memory_phase(&out, opts, &mut emit), |free| {
+            Err(anyhow::anyhow!("{}: memory image of {} not written", full_msg(free), crate::system::human_bytes(plan.memory_bytes)))
+        }) {
             Ok(rec) => {
                 done += rec.size;
                 memory_record = Some(rec);
@@ -211,11 +223,16 @@ pub fn run(
         if live_records.is_empty() {
             emit(Event::Phase { name: "live".into() });
         }
-        for a in cmd_arts {
+        'arts: for a in cmd_arts {
             let rel_dir = PathBuf::from("live").join(a.id.replace(['/', '\\'], "_"));
             for c in &a.commands {
                 if cancel.load(Ordering::Relaxed) {
-                    break;
+                    break 'arts;
+                }
+                if let Some(free) = short_of(0) {
+                    errors += 1;
+                    emit(Event::Error { message: format!("{}: remaining live commands skipped", full_msg(free)) });
+                    break 'arts;
                 }
                 emit(Event::Progress { done_bytes: done, total_bytes: total, current: format!("{}: {}", a.id, c.display()) });
                 match crate::commands::run(c, &out.join(&rel_dir)) {
@@ -270,6 +287,7 @@ pub fn run(
     // 3. files
     let mut file_records = Vec::with_capacity(plan.files.len());
     let mut raw = crate::raw::RawReader::new();
+    let mut skipped_full = 0usize;
     if !plan.files.is_empty() {
         emit(Event::Phase { name: "files".into() });
     }
@@ -285,6 +303,14 @@ pub fn run(
             rec.created_utc = m.created().ok().map(crate::system_time_utc);
         }
         let dst = out.join(&rel);
+        if let Some(free) = short_of(pf.size) {
+            // Skip this file but keep going: smaller files after it may still fit.
+            errors += 1;
+            skipped_full += 1;
+            rec.error = Some(format!("not copied: {}", full_msg(free)));
+            file_records.push(rec);
+            continue;
+        }
         let result = match copy_hashed(&pf.path, &dst) {
             Ok(v) => Ok((v, None)),
             // Locked (registry hives in use, $MFT, $J, pagefile) or not listable
@@ -316,12 +342,24 @@ pub fn run(
             Err(e) => {
                 errors += 1;
                 let _ = std::fs::remove_file(&dst);
-                rec.error = Some(format!("{e:#}"));
-                emit(Event::Warning { message: format!("{}: {e:#}", pf.path.display()) });
+                let mut msg = format!("{e:#}");
+                if cfg!(target_os = "macos") && msg.contains("Operation not permitted") {
+                    msg.push_str(" (macOS privacy protection: give Full Disk Access to the app running irkit)");
+                }
+                emit(Event::Warning { message: format!("{}: {msg}", pf.path.display()) });
+                rec.error = Some(msg);
             }
         }
         file_records.push(rec);
         emit(Event::Progress { done_bytes: done, total_bytes: total, current: pf.path.display().to_string() });
+    }
+
+    if skipped_full > 0 {
+        emit(Event::Error {
+            message: format!(
+                "{skipped_full} files not copied: the destination ran low on space (see manifest errors)"
+            ),
+        });
     }
 
     // 4. executable inventory (slowest, least volatile)
@@ -337,6 +375,11 @@ pub fn run(
     for (id, scan) in scans {
         if cancel.load(Ordering::Relaxed) {
             break;
+        }
+        if let Some(free) = short_of(0) {
+            errors += 1;
+            emit(Event::Error { message: format!("{id}: {}: executable inventory skipped", full_msg(free)) });
+            continue;
         }
         let base_done = done;
         let res = crate::binaries::run(&id, &scan, &out, Some(&out), cancel, |p, found, read| {

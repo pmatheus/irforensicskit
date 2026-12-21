@@ -114,6 +114,49 @@ pub struct DestInfo {
 
 /// Nearest existing ancestor, so a destination folder that does not exist yet
 /// still resolves to its volume.
+/// macOS only: whether this process has Full Disk Access. Without it, TCC
+/// blocks some system and user files even for root. Elsewhere: always true.
+pub fn full_disk_access() -> bool {
+    if !cfg!(target_os = "macos") {
+        return true;
+    }
+    match std::fs::File::open("/Library/Application Support/com.apple.TCC/TCC.db") {
+        Ok(_) => true,
+        Err(e) => e.kind() != std::io::ErrorKind::PermissionDenied,
+    }
+}
+
+/// Bytes an unprivileged writer can still use on the volume holding `p`
+/// (the nearest existing ancestor). `None` when the call fails.
+pub fn free_space(p: &Path) -> Option<u64> {
+    let p = existing_ancestor(p);
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(p.as_os_str().as_bytes()).ok()?;
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        #[allow(clippy::unnecessary_cast)]
+        Some(st.f_bavail as u64 * st.f_frsize as u64)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let wide: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut avail: u64 = 0;
+        let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, std::ptr::null_mut(), std::ptr::null_mut()) };
+        (ok != 0).then_some(avail)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = p;
+        None
+    }
+}
+
 fn existing_ancestor(p: &Path) -> PathBuf {
     let abs = if p.is_absolute() {
         p.to_path_buf()
@@ -157,6 +200,12 @@ pub fn dest_info(dest: &Path) -> DestInfo {
             Some(d.available_space()),
         ),
         None => (None, None, None),
+    };
+    // macOS reports purgeable space as available; it may never be released.
+    // Trust the smaller of the two numbers.
+    let free = match (free, free_space(&resolved)) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
     };
     let fat = fs
         .as_deref()
