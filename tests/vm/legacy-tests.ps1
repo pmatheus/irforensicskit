@@ -1,8 +1,10 @@
 # Checks windows-legacy/irkit.exe on Windows 7 / Server 2008 R2 / 2012 R2.
 # PowerShell 2.0 compatible (no Get-FileHash, no Expand-Archive).
-# Expects the stick folder at C:\irkit (windows-legacy\, artifacts\, tools\).
+# Runs irkit from the stick (a DVD in the VM): windows-legacy\, artifacts\, tools\.
 $ErrorActionPreference = 'Continue'
-$exe = 'C:\irkit\windows-legacy\irkit.exe'
+$exe = Get-PSDrive -PSProvider FileSystem | ForEach-Object { "$($_.Root)windows-legacy\irkit.exe" } |
+  Where-Object { Test-Path $_ } | Select-Object -First 1
+Write-Output "exe=$exe"
 $dest = 'C:\ev'
 
 function Show($t) { Write-Output "== $t" }

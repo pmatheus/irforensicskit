@@ -61,8 +61,14 @@ tests() {
   vag "timeout 10800 vagrant winrm -e -c \"powershell -NoProfile -ExecutionPolicy Bypass -File C:\\\\vagrant\\\\guest-tests.ps1 -Stick D:\\\\ -Results C:\\\\vagrant\\\\results\\\\$LABEL -Tests $TESTS\"" \
     > "$HERE/results-$LABEL.log" 2>&1 || true
   mkdir -p "$HERE/results"
-  scp -qr "$LAB:$VAGDIR/results/$LABEL" "$HERE/results/"
-  echo "results: $HERE/results/$LABEL (summary.json)"
+  # Bring back logs, manifests and events only; the collected files and the
+  # memory image (GBs) stay on the lab. PULL_ALL=1 copies everything.
+  if [ "${PULL_ALL:-0}" = 1 ]; then
+    rsync -a "$LAB:$VAGDIR/results/$LABEL" "$HERE/results/"
+  else
+    rsync -a --exclude 'files/' --exclude 'memory/' --exclude 'binaries/' "$LAB:$VAGDIR/results/$LABEL" "$HERE/results/"
+  fi
+  echo "results: $HERE/results/$LABEL (summary.json; evidence stays in $LAB:$VAGDIR/results/$LABEL)"
 }
 
 gui() {
