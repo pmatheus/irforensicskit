@@ -70,8 +70,10 @@ NTFS stick.
 
 > Status: early development; expect rough edges. Tested on Windows 11 25H2
 > and Windows Server 2025 (SANS triage with memory, 0 errors), Arch Linux
-> (SANS with the executable inventory) and macOS 27. The Windows 7 / 2008 R2
-> binary is built and its imports checked, but not yet run on those systems.
+> (SANS with the executable inventory), macOS 27, and the legacy binary on
+> Windows Server 2012 R2 (Basic with memory, 0 errors). Windows 7 / 2008 R2
+> use the same binary and its imports are all present there, but it has not
+> been run on them yet.
 
 ## USB stick layout
 

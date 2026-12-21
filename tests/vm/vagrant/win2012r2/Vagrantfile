@@ -1,13 +1,13 @@
-# Windows Server 2008 R2 (Windows 7 kernel): checks windows-legacy/irkit.exe.
+# Windows Server 2012 R2 (Windows 8.1 kernel): checks windows-legacy/irkit.exe.
 Vagrant.configure("2") do |config|
-  config.vm.box = "jborean93/WindowsServer2008R2"
+  config.vm.box = "jborean93/WindowsServer2012R2"
   config.vm.box_check_update = false
-  config.vm.hostname = "irkit-2008r2"
+  config.vm.hostname = "irkit-2012r2"
   config.vm.communicator = "winrm"
   config.vm.synced_folder ".", "/vagrant", disabled: true
   config.vm.boot_timeout = 3000
   config.vm.provider "virtualbox" do |vb|
-    vb.name = "irkit-2008r2"
+    vb.name = "irkit-2012r2"
     vb.memory = 4096
     vb.cpus = 2
     vb.gui = false

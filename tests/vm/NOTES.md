@@ -20,26 +20,26 @@ screenshots in `tests/vm/screens/`.
 
 ## Lab layout (`/home/user/hd10tb/irkit-test`)
 
-- `vagrant/win2025`, `vagrant/win11`, `vagrant/win2008r2`: Vagrant projects
+- `vagrant/win2025`, `vagrant/win11`, `vagrant/win2012r2`: Vagrant projects
   (copies of the Vagrantfiles are in `tests/vm/vagrant/`). Always
   `export VAGRANT_HOME=/home/user/hd10tb/irkit-test/vagrant-home`.
 - The VMs: `irkit-srv2025` and `irkit-win11` on NVMe in
-  `/home/user/fast-storage/irkit-vms/`, `irkit-2008r2` on the HDD in
+  `/home/user/fast-storage/irkit-vms/`, `irkit-2012r2` on the HDD in
   `vms/`. VirtualBox's default machine folder belongs to another project, so
   a new VM is imported by hand (`VBoxManage import box.ovf --vsys 0 --vmname
   <name> --basefolder <dir>`) and its UUID written to
   `vagrant/<vm>/.vagrant/machines/default/virtualbox/id`; after that
-  `vagrant up` reuses it (`/home/user/hd10tb/irkit-test/redo-2008.sh` does
-  this for 2008 R2).
-- The 2008 R2 box is sysprepped: its first boot runs Windows setup for 20-30
-  minutes on the HDD before WinRM answers. Never power it off during that
-  first boot, or setup loops on "Windows Error Recovery" and the VM must be
-  imported again.
+  `vagrant up` reuses it (`/home/user/hd10tb/irkit-test/legacy-2012.sh` does
+  this for 2012 R2).
+- 2012 R2 (`jborean93/WindowsServer2012R2`) tests `windows-legacy/irkit.exe`
+  and boots in about 2 minutes. The 2008 R2 box from the same author never
+  finished its first-boot setup on VirtualBox 7.2 (loops on "Windows Error
+  Recovery"), so Windows 7 / 2008 R2 are untested.
 - `disks/evidence-e*.vdi`: 20 GB second disk on SATA port 2 (format it NTFS
   as E: once, in the guest).
 - `winstick/` -> `irkit-stick.iso` (DVD on IDE port 1, drive D: in the guest).
   WinPmem lives in `winstick/tools/windows/`.
-- `legacystick/` -> `irkit-legacy.iso` for 2008 R2: `windows-legacy/`,
+- `legacystick/` -> `irkit-legacy.iso` for 2012 R2: `windows-legacy/`,
   `artifacts/`, `tools/windows/` and `legacy-tests.ps1` (PowerShell 2.0).
   Copying files in with `vagrant upload` takes one WinRM request per file and
   is far too slow; use the ISO.
