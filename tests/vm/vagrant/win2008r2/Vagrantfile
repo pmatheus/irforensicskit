@@ -1,0 +1,14 @@
+# Windows Server 2008 R2 (Windows 7 kernel, 6.1): checks windows-legacy/irkit.exe.
+Vagrant.configure("2") do |config|
+  config.vm.box = "tas50/windows_2008r2"
+  config.vm.box_check_update = false
+  config.vm.communicator = "winrm"
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+  config.vm.boot_timeout = 3000
+  config.vm.provider "virtualbox" do |vb|
+    vb.name = "irkit-2008r2"
+    vb.memory = 4096
+    vb.cpus = 2
+    vb.gui = false
+  end
+end

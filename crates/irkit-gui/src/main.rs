@@ -432,6 +432,12 @@ fn main() -> Result<()> {
 
     let ui = AppWindow::new()?;
     let host = system::host_info();
+    // Title bar and taskbar icon (Windows, X11). 64x64 RGBA, straight alpha.
+    {
+        let rgba = include_bytes!("../../../assets/icon/irkit-64.rgba");
+        let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba, 64, 64);
+        ui.set_window_icon(slint::Image::from_rgba8(buf));
+    }
     ui.set_version(concat!("v", env!("CARGO_PKG_VERSION")).into());
     ui.set_host_line(
         format!(

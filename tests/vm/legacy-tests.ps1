@@ -9,23 +9,42 @@ $dest = 'C:\ev'
 
 function Show($t) { Write-Output "== $t" }
 
+# PowerShell 2.0 over WinRM fails with "The OS handle's position is not what
+# FileStream expected" when a native program writes to the console it shares.
+# irkit is started detached from that console, with its output in a file.
+function Invoke-Irkit([string]$arguments, [int]$last = 0) {
+  $log = Join-Path $env:TEMP 'irkit-step.log'
+  $psi = New-Object Diagnostics.ProcessStartInfo
+  $psi.FileName = "$env:SystemRoot\System32\cmd.exe"
+  # cmd strips the first and the last quote of the line: hence the outer pair
+  $psi.Arguments = '/c ""' + $exe + '" ' + $arguments + ' > "' + $log + '" 2>&1"'
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $p = [Diagnostics.Process]::Start($psi)
+  $p.WaitForExit()
+  $script:code = $p.ExitCode
+  $lines = @(Get-Content $log -ErrorAction SilentlyContinue)
+  if ($last -gt 0) { $lines | Select-Object -Last $last } else { $lines }
+}
+
 Show 'os'
 (Get-WmiObject Win32_OperatingSystem | Select-Object Caption, Version, CSDVersion | Format-List | Out-String).Trim()
 $ucrt = Test-Path "$env:windir\System32\ucrtbase.dll"
 Write-Output "ucrtbase.dll present: $ucrt"
 
 Show 'version'
-& $exe --version
-Write-Output "exit=$LASTEXITCODE"
+Invoke-Irkit '--version'
+Write-Output "exit=$code"
 
 Show 'plan basic + memory'
-& $exe plan -p basic --memory -d $dest 2>&1 | Select-Object -Last 6
-Write-Output "exit=$LASTEXITCODE"
+Invoke-Irkit "plan -p basic --memory -d $dest" 6
+Write-Output "exit=$code"
 
 Show 'collect basic + memory'
 $t0 = Get-Date
-& $exe collect -p basic --memory -y -d $dest --case LEGACY 2>&1 | Select-Object -Last 8
-$code = $LASTEXITCODE
+Invoke-Irkit "collect -p basic --memory -y -d $dest --case LEGACY" 8
 Write-Output ("collect_exit=$code seconds={0:N0}" -f ((Get-Date) - $t0).TotalSeconds)
 
 $out = Get-ChildItem $dest | Where-Object { $_.PSIsContainer } | Sort-Object LastWriteTime | Select-Object -Last 1
@@ -71,8 +90,8 @@ $c2 = ([wmiclass]'Win32_ShadowCopy').Create('C:\', 'ClientAccessible')
 Write-Output "created: $($c1.ReturnValue) $($c2.ReturnValue)"
 $before = (cmd /c 'fsutil fsinfo drives') -join ' '
 $t0 = Get-Date
-& $exe collect -a 'win.persistence_extra,win.evtx,kape.registryhivessystem,kape._mft' --vss -y -d C:\ev-vss --case LEGACYVSS 2>&1 | Select-Object -Last 6
-Write-Output ("vss_exit=$LASTEXITCODE seconds={0:N0}" -f ((Get-Date) - $t0).TotalSeconds)
+Invoke-Irkit 'collect -a win.persistence_extra,win.evtx,kape.registryhivessystem,kape._mft --vss -y -d C:\ev-vss --case LEGACYVSS' 6
+Write-Output ("vss_exit=$code seconds={0:N0}" -f ((Get-Date) - $t0).TotalSeconds)
 Write-Output "drives before: $before"
 Write-Output ("drives after:  " + ((cmd /c 'fsutil fsinfo drives') -join ' '))
 $v = Get-ChildItem C:\ev-vss | Where-Object { $_.PSIsContainer } | Sort-Object LastWriteTime | Select-Object -Last 1

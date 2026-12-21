@@ -1,3 +1,5 @@
+<img src="assets/icon/irkit-256.png" alt="irkit icon: a fingerprint that ends in a USB plug" width="96" align="right">
+
 # irkit
 
 Live-response collection from a USB stick for Windows, Linux and macOS:
@@ -87,11 +89,11 @@ NTFS stick.
 > Status: early development; expect rough edges. Tested on Windows 11 25H2
 > and Windows Server 2025 (SANS triage with memory, 0 errors), Arch Linux
 > (SANS with the executable inventory), macOS 27, and the legacy binary on
-> Windows Server 2012 R2 (Basic with memory, 0 errors). Shadow copy
-> collection was run on Windows Server 2025 and 2012 R2 (a deleted file and a
-> cleared event log recovered from the earlier copy). Windows 7 / 2008 R2
-> use the same binary and its imports are all present there, but it has not
-> been run on them yet.
+> Windows Server 2012 R2 and 2008 R2 SP1 (Basic with memory, 0 errors).
+> Shadow copy collection was run on Windows Server 2025, 2012 R2 and 2008 R2
+> (a deleted file and a cleared event log recovered from the earlier copy).
+> Windows 7 has the same kernel as 2008 R2 (6.1.7601) and uses the same
+> binary, but it has not been run on Windows 7 itself yet.
 
 ## USB stick layout
 
@@ -260,6 +262,8 @@ built over SSH on an x86_64 Linux host (`LINUX_GUI_HOST`).
 The Windows 7 / Server 2008 R2 / 2012 R2 binary (CLI and TUI) uses the
 tier-3 `x86_64-win7-windows-gnu` target on nightly with `-Z build-std`. It
 needs the Universal C Runtime (KB2999226, installed by Windows Update).
+The Windows executables get their icon and version details from
+`build-support/winres.rs`, compiled with `zig rc` (see `assets/icon/`).
 `tests/vm/run-windows.sh` runs the Windows checks in Vagrant VMs.
 
 ## License

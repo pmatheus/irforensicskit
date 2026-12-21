@@ -308,6 +308,9 @@ component Stat inherits VerticalLayout {
 
 export component AppWindow inherits Window {
     title: "irkit — live response collector";
+    // Set from Rust (raw pixels: no image decoder in the binary).
+    in property <image> window-icon;
+    icon: root.window-icon;
     // Fits a 1024x768 console (iLO/iDRAC, VM consoles) with the taskbar shown.
     preferred-width: 1000px;
     preferred-height: 700px;
