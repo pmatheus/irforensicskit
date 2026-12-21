@@ -1,0 +1,395 @@
+# AI agents, MCP servers, local LLMs, developer tooling and credentials.
+#
+# Why: AI coding agents run shell commands and hold API keys; MCP servers are
+# third-party code with the user's rights; malicious npm/PyPI packages and IDE
+# or browser extensions now target exactly these files (e.g. the 2025 Nx
+# "s1ngularity" package drove installed AI CLIs to hunt for secrets), and
+# malware increasingly calls LLM APIs to write commands at run time. The agent
+# transcripts are often the only record of what was typed, run and read.
+#
+# Windows coverage of the coding agents themselves comes from the KapeFiles
+# AICodingAgents targets; the entries below add Linux/macOS and what KapeFiles
+# does not have yet.
+
+artifacts:
+  # ───────────────────── AI agents (Linux / macOS) ─────────────────────
+  - id: linux.ai_agents
+    name: AI coding agents (Claude Code, Codex, Gemini, Copilot, OpenCode, Cursor, Cline, Aider, Goose)
+    category: AI agents and MCP
+    os: [linux]
+    default: true
+    description: Agent transcripts, prompt and command history, settings, hooks, MCP servers and permissions for every user.
+    details: |
+      What the agent was asked, which commands and tools it ran, which files it
+      read or changed, which MCP servers and hooks were configured, and what it
+      was allowed to do without asking. Covers Claude Code (~/.claude,
+      ~/.claude.json), OpenAI Codex (~/.codex), Gemini CLI (~/.gemini), GitHub
+      Copilot CLI (~/.copilot), OpenCode, Goose, Aider, Continue, Cursor,
+      Windsurf, Kiro, and the Cline/Roo/Copilot Chat stores of VS Code.
+      Look for: prompts that ask for secrets, wallets or credentials; tool calls
+      that read ~/.ssh, ~/.aws or browser profiles; permissions widened to
+      "bypass"/"yolo"; MCP servers from unknown packages; hooks running scripts.
+      Usually 1-200 MB per user.
+    sources:
+      - { path: '/home/%user%/', mask: '.claude.json*', label: Claude Code state (MCP servers, projects, permissions) }
+      - { path: '/root/', mask: '.claude.json*' }
+      - { path: '/home/%user%/.claude/projects/', recursive: true, max_age_days: 30, label: Claude Code session transcripts (jsonl) (last 30 days) }
+      - { path: '/root/.claude/projects/', recursive: true, max_age_days: 30 }
+      - { path: '/home/%user%/.claude/', mask: 'history.jsonl' }
+      - { path: '/home/%user%/.claude/', mask: 'settings*.json', label: Claude Code settings, hooks and permissions }
+      - { path: '/home/%user%/.claude/', mask: 'CLAUDE.md' }
+      - { path: '/home/%user%/.claude/todos/', recursive: true }
+      - { path: '/home/%user%/.claude/shell-snapshots/', recursive: true }
+      - { path: '/home/%user%/.claude/agents/', recursive: true }
+      - { path: '/home/%user%/.claude/commands/', recursive: true }
+      - { path: '/home/%user%/.claude/plugins/', mask: '*.json' }
+      - { path: '/root/.claude/', mask: '*.json*' }
+      - { path: '/home/%user%/.codex/sessions/', recursive: true, max_age_days: 30, label: Codex session rollouts (last 30 days) }
+      - { path: '/home/%user%/.codex/archived_sessions/', recursive: true, max_age_days: 30 }
+      - { path: '/home/%user%/.codex/', mask: '*.jsonl' }
+      - { path: '/home/%user%/.codex/', mask: 'config.toml' }
+      - { path: '/home/%user%/.codex/', mask: 'regex:^(logs|state|goals|memories|queue)_.*\.sqlite.*$', label: Codex logs and state databases }
+      - { path: '/home/%user%/.codex/log/', recursive: true }
+      - { path: '/root/.codex/', recursive: true, mask: '*.jsonl' }
+      - { path: '/home/%user%/.gemini/tmp/', recursive: true, max_age_days: 30, label: Gemini CLI chats and logs (last 30 days) }
+      - { path: '/home/%user%/.gemini/', mask: '*.json' }
+      - { path: '/home/%user%/.gemini/', mask: 'GEMINI.md' }
+      - { path: '/home/%user%/.copilot/', recursive: true, max_age_days: 30, label: GitHub Copilot CLI (last 30 days) }
+      - { path: '/home/%user%/.local/share/opencode/', mask: 'opencode*.db*', label: OpenCode }
+      - { path: '/home/%user%/.local/share/opencode/log/', recursive: true }
+      - { path: '/home/%user%/.local/share/opencode/storage/', recursive: true, max_age_days: 30 }
+      - { path: '/home/%user%/.config/opencode/', recursive: true }
+      - { path: '/home/%user%/.config/goose/', recursive: true, label: Goose }
+      - { path: '/home/%user%/.local/share/goose/sessions/', recursive: true, max_age_days: 30 }
+      - { path: '/home/%user%/', mask: '.aider*', label: Aider }
+      - { path: '/home/%user%/.continue/', mask: 'config*', label: Continue }
+      - { path: '/home/%user%/.continue/sessions/', recursive: true, max_age_days: 30 }
+      - { path: '/home/%user%/.cursor/', mask: '*.json', label: Cursor MCP and CLI config }
+      - { path: '/home/%user%/.codeium/windsurf/', mask: 'mcp_config.json', label: Windsurf }
+      - { path: '/home/%user%/.codeium/windsurf/memories/', recursive: true }
+      - { path: '/home/%user%/.kiro/settings/', recursive: true, label: Kiro }
+      - { path: '/home/%user%/.config/Code/User/', mask: 'settings.json', label: VS Code settings and MCP }
+      - { path: '/home/%user%/.config/Code/User/', mask: 'mcp.json' }
+      - { path: '/home/%user%/.config/Code/User/globalStorage/', mask: 'storage.json' }
+      - { path: '/home/%user%/.config/Code/User/globalStorage/saoudrizwan.claude-dev/', recursive: true, max_age_days: 30, label: Cline (last 30 days) }
+      - { path: '/home/%user%/.config/Code/User/globalStorage/rooveterinaryinc.roo-cline/', recursive: true, max_age_days: 30, label: Roo Code (last 30 days) }
+      - { path: '/home/%user%/.config/Code/User/globalStorage/github.copilot-chat/', recursive: true, max_age_days: 30, label: Copilot Chat (last 30 days) }
+      - { path: '/home/%user%/.config/Code/User/workspaceStorage/*/chatSessions/', recursive: true, max_age_days: 30 }
+      - { path: '/home/%user%/.config/Code/User/workspaceStorage/*/', mask: 'workspace.json' }
+      - { path: '/home/%user%/.config/Cursor/User/globalStorage/', mask: 'state.vscdb*', label: Cursor chats and composer }
+      - { path: '/home/%user%/.config/Cursor/User/workspaceStorage/*/', mask: 'state.vscdb*' }
+      - { path: '/home/%user%/.config/Cursor/User/workspaceStorage/*/', mask: 'workspace.json' }
+    references:
+      - https://docs.anthropic.com/en/docs/claude-code/settings
+      - https://github.com/openai/codex
+      - https://www.wiz.io/blog/s1ngularity-supply-chain-attack
+
+  - id: macos.ai_agents
+    name: AI coding agents (Claude Code, Codex, Gemini, Copilot, OpenCode, Cursor, Cline, Aider, Goose)
+    category: AI agents and MCP
+    os: [macos]
+    default: true
+    description: Agent transcripts, prompt and command history, settings, hooks, MCP servers and permissions for every user.
+    details: |
+      Same evidence as on Linux (see linux.ai_agents): what the agent was asked,
+      which commands it ran, which files it touched, its MCP servers, hooks and
+      permissions. Paths under ~/Library/Application Support for VS Code and
+      Cursor. Usually 1-200 MB per user.
+    sources:
+      - { path: '/Users/%user%/', mask: '.claude.json*', label: Claude Code state (MCP servers, projects, permissions) }
+      - { path: '/Users/%user%/.claude/projects/', recursive: true, max_age_days: 30, label: Claude Code session transcripts (jsonl) (last 30 days) }
+      - { path: '/Users/%user%/.claude/', mask: 'history.jsonl' }
+      - { path: '/Users/%user%/.claude/', mask: 'settings*.json', label: Claude Code settings, hooks and permissions }
+      - { path: '/Users/%user%/.claude/', mask: 'CLAUDE.md' }
+      - { path: '/Users/%user%/.claude/todos/', recursive: true }
+      - { path: '/Users/%user%/.claude/shell-snapshots/', recursive: true }
+      - { path: '/Users/%user%/.claude/agents/', recursive: true }
+      - { path: '/Users/%user%/.claude/commands/', recursive: true }
+      - { path: '/Users/%user%/.claude/plugins/', mask: '*.json' }
+      - { path: '/Users/%user%/.codex/sessions/', recursive: true, max_age_days: 30, label: Codex session rollouts (last 30 days) }
+      - { path: '/Users/%user%/.codex/archived_sessions/', recursive: true, max_age_days: 30 }
+      - { path: '/Users/%user%/.codex/', mask: '*.jsonl' }
+      - { path: '/Users/%user%/.codex/', mask: 'config.toml' }
+      - { path: '/Users/%user%/.codex/', mask: 'regex:^(logs|state|goals|memories|queue)_.*\.sqlite.*$', label: Codex logs and state databases }
+      - { path: '/Users/%user%/.codex/log/', recursive: true }
+      - { path: '/Users/%user%/.gemini/tmp/', recursive: true, max_age_days: 30, label: Gemini CLI chats and logs (last 30 days) }
+      - { path: '/Users/%user%/.gemini/', mask: '*.json' }
+      - { path: '/Users/%user%/.gemini/', mask: 'GEMINI.md' }
+      - { path: '/Users/%user%/.copilot/', recursive: true, max_age_days: 30, label: GitHub Copilot CLI (last 30 days) }
+      - { path: '/Users/%user%/.local/share/opencode/', mask: 'opencode*.db*', label: OpenCode }
+      - { path: '/Users/%user%/.local/share/opencode/log/', recursive: true }
+      - { path: '/Users/%user%/.local/share/opencode/storage/', recursive: true, max_age_days: 30 }
+      - { path: '/Users/%user%/.config/opencode/', recursive: true }
+      - { path: '/Users/%user%/.config/goose/', recursive: true, label: Goose }
+      - { path: '/Users/%user%/.local/share/goose/sessions/', recursive: true, max_age_days: 30 }
+      - { path: '/Users/%user%/', mask: '.aider*', label: Aider }
+      - { path: '/Users/%user%/.continue/', mask: 'config*', label: Continue }
+      - { path: '/Users/%user%/.continue/sessions/', recursive: true, max_age_days: 30 }
+      - { path: '/Users/%user%/.cursor/', mask: '*.json', label: Cursor MCP and CLI config }
+      - { path: '/Users/%user%/.codeium/windsurf/', mask: 'mcp_config.json', label: Windsurf }
+      - { path: '/Users/%user%/.codeium/windsurf/memories/', recursive: true }
+      - { path: '/Users/%user%/.kiro/settings/', recursive: true, label: Kiro }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/', mask: 'settings.json', label: VS Code settings and MCP }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/', mask: 'mcp.json' }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/globalStorage/', mask: 'storage.json' }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/', recursive: true, max_age_days: 30, label: Cline (last 30 days) }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/', recursive: true, max_age_days: 30, label: Roo Code (last 30 days) }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/globalStorage/github.copilot-chat/', recursive: true, max_age_days: 30, label: Copilot Chat (last 30 days) }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/workspaceStorage/*/chatSessions/', recursive: true, max_age_days: 30 }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/workspaceStorage/*/', mask: 'workspace.json' }
+      - { path: '/Users/%user%/Library/Application Support/Cursor/User/globalStorage/', mask: 'state.vscdb*', label: Cursor chats and composer }
+      - { path: '/Users/%user%/Library/Application Support/Cursor/User/workspaceStorage/*/', mask: 'state.vscdb*' }
+      - { path: '/Users/%user%/Library/Application Support/Cursor/User/workspaceStorage/*/', mask: 'workspace.json' }
+    references:
+      - https://docs.anthropic.com/en/docs/claude-code/settings
+      - https://www.wiz.io/blog/s1ngularity-supply-chain-attack
+
+  - id: linux.ai_agent_transcripts_all
+    name: AI agent transcripts, full history
+    category: AI agents and MCP
+    os: [linux]
+    description: Every Claude Code, Codex, Gemini, Copilot, OpenCode, Goose, Continue, Cline, Roo and Copilot Chat transcript, of any age, including Codex's thread history database.
+    details: |
+      The basic set takes only transcripts changed in the last 30 days. Heavy
+      agent users keep many GB of history (5-20 GB is common on a developer
+      workstation); take all of it when the intrusion may be older than a month
+      or when you need to show when a behaviour first appeared. Check the plan.
+    sources:
+      - { path: '/home/%user%/.claude/projects/', recursive: true, label: Claude Code session transcripts (jsonl) }
+      - { path: '/root/.claude/projects/', recursive: true }
+      - { path: '/home/%user%/.codex/sessions/', recursive: true, label: Codex session rollouts }
+      - { path: '/home/%user%/.codex/archived_sessions/', recursive: true }
+      - { path: '/home/%user%/.codex/', mask: 'thread_history*.sqlite*' }
+      - { path: '/home/%user%/.gemini/tmp/', recursive: true, label: Gemini CLI chats and logs }
+      - { path: '/home/%user%/.copilot/', recursive: true, label: GitHub Copilot CLI }
+      - { path: '/home/%user%/.local/share/opencode/storage/', recursive: true }
+      - { path: '/home/%user%/.local/share/goose/sessions/', recursive: true }
+      - { path: '/home/%user%/.continue/sessions/', recursive: true }
+      - { path: '/home/%user%/.config/Code/User/globalStorage/saoudrizwan.claude-dev/', recursive: true, label: Cline }
+      - { path: '/home/%user%/.config/Code/User/globalStorage/rooveterinaryinc.roo-cline/', recursive: true, label: Roo Code }
+      - { path: '/home/%user%/.config/Code/User/globalStorage/github.copilot-chat/', recursive: true, label: Copilot Chat }
+      - { path: '/home/%user%/.config/Code/User/workspaceStorage/*/chatSessions/', recursive: true }
+
+  - id: macos.ai_agent_transcripts_all
+    name: AI agent transcripts, full history
+    category: AI agents and MCP
+    os: [macos]
+    description: Every Claude Code, Codex, Gemini, Copilot, OpenCode, Goose, Continue, Cline, Roo and Copilot Chat transcript, of any age, including Codex's thread history database.
+    details: |
+      The basic set takes only transcripts changed in the last 30 days. Heavy
+      agent users keep many GB of history (5-20 GB is common on a developer
+      workstation); take all of it when the intrusion may be older than a month
+      or when you need to show when a behaviour first appeared. Check the plan.
+    sources:
+      - { path: '/Users/%user%/.claude/projects/', recursive: true, label: Claude Code session transcripts (jsonl) }
+      - { path: '/Users/%user%/.codex/sessions/', recursive: true, label: Codex session rollouts }
+      - { path: '/Users/%user%/.codex/archived_sessions/', recursive: true }
+      - { path: '/Users/%user%/.codex/', mask: 'thread_history*.sqlite*' }
+      - { path: '/Users/%user%/.gemini/tmp/', recursive: true, label: Gemini CLI chats and logs }
+      - { path: '/Users/%user%/.copilot/', recursive: true, label: GitHub Copilot CLI }
+      - { path: '/Users/%user%/.local/share/opencode/storage/', recursive: true }
+      - { path: '/Users/%user%/.local/share/goose/sessions/', recursive: true }
+      - { path: '/Users/%user%/.continue/sessions/', recursive: true }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/', recursive: true, label: Cline }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/', recursive: true, label: Roo Code }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/globalStorage/github.copilot-chat/', recursive: true, label: Copilot Chat }
+      - { path: '/Users/%user%/Library/Application Support/Code/User/workspaceStorage/*/chatSessions/', recursive: true }
+
+  # ───────────── MCP, AI desktop apps and local LLMs (all OSes) ─────────────
+  - id: ai.desktop_mcp_local_llm
+    name: AI desktop apps, MCP server configs and local LLMs (Claude Desktop, Ollama, LM Studio, Windsurf, Kiro)
+    category: AI agents and MCP
+    os: [windows, linux, macos]
+    default: true
+    description: Claude Desktop MCP config and logs, VS Code/Cursor/Windsurf/Kiro MCP files, Ollama and LM Studio history, logs and installed models.
+    details: |
+      MCP servers run as local processes with the user's rights; a malicious or
+      hijacked server (or a rug-pulled npm/PyPI package behind it) can read files
+      and call tools silently. The config files list every server, its command
+      line and its environment (often API keys); Claude Desktop logs record each
+      server start and tool call.
+      Local LLM runtimes (Ollama, LM Studio) show which models were pulled and
+      when, prompts typed in their CLIs, and API servers exposed on the network
+      (Ollama on 0.0.0.0:11434 is a known exposure). Model weights are NOT
+      collected, only their manifests. Under 50 MB.
+    sources:
+      # Windows
+      - { path: 'C:\Users\%user%\AppData\Roaming\Claude\', mask: 'claude_desktop_config.json', label: Claude Desktop MCP servers }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Claude\logs\', recursive: true, label: Claude Desktop and MCP server logs }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Code\User\', mask: 'mcp.json', label: VS Code MCP servers }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Code\User\globalStorage\github.copilot-chat\', recursive: true, label: Copilot Chat }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Code\User\workspaceStorage\*\chatSessions\', recursive: true }
+      - { path: 'C:\Users\%user%\.cursor\', mask: '*.json', label: Cursor MCP servers }
+      - { path: 'C:\Users\%user%\.codeium\windsurf\', mask: 'mcp_config.json', label: Windsurf MCP servers }
+      - { path: 'C:\Users\%user%\.kiro\settings\', recursive: true }
+      - { path: 'C:\Users\%user%\.continue\', mask: 'config*' }
+      - { path: 'C:\Users\%user%\.claude\todos\', recursive: true }
+      - { path: 'C:\Users\%user%\.claude\shell-snapshots\', recursive: true }
+      - { path: 'C:\Users\%user%\.claude\agents\', recursive: true }
+      - { path: 'C:\Users\%user%\.claude\commands\', recursive: true }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Block\goose\', recursive: true, label: Goose }
+      - { path: 'C:\Users\%user%\.ollama\', mask: 'history', label: Ollama CLI prompt history }
+      - { path: 'C:\Users\%user%\.ollama\models\manifests\', recursive: true, label: Ollama installed models }
+      - { path: 'C:\Users\%user%\AppData\Local\Ollama\', mask: '*.log', label: Ollama server and app logs }
+      - { path: 'C:\Users\%user%\.lmstudio\', mask: '*.json', label: LM Studio settings and MCP }
+      - { path: 'C:\Users\%user%\.lmstudio\conversations\', recursive: true }
+      - { path: 'C:\Users\%user%\.lmstudio\server-logs\', recursive: true }
+      # Linux
+      - { path: '/home/%user%/.config/Claude/', mask: 'claude_desktop_config.json' }
+      - { path: '/home/%user%/.config/Claude/logs/', recursive: true }
+      - { path: '/home/%user%/.ollama/', mask: 'history' }
+      - { path: '/home/%user%/.ollama/models/manifests/', recursive: true }
+      - { path: '/usr/share/ollama/.ollama/models/manifests/', recursive: true, label: Ollama service models }
+      - { path: '/etc/systemd/system/', mask: 'ollama.service*' }
+      - { path: '/home/%user%/.lmstudio/', mask: '*.json' }
+      - { path: '/home/%user%/.lmstudio/conversations/', recursive: true }
+      - { path: '/home/%user%/.lmstudio/server-logs/', recursive: true }
+      # macOS
+      - { path: '/Users/%user%/Library/Application Support/Claude/', mask: 'claude_desktop_config.json', label: Claude Desktop MCP servers }
+      - { path: '/Users/%user%/Library/Logs/Claude/', recursive: true, label: Claude Desktop and MCP server logs }
+      - { path: '/Users/%user%/.ollama/', mask: 'history' }
+      - { path: '/Users/%user%/.ollama/logs/', recursive: true }
+      - { path: '/Users/%user%/.ollama/models/manifests/', recursive: true }
+      - { path: '/Users/%user%/.lmstudio/', mask: '*.json' }
+      - { path: '/Users/%user%/.lmstudio/conversations/', recursive: true }
+      - { path: '/Users/%user%/.lmstudio/server-logs/', recursive: true }
+    references:
+      - https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
+      - https://github.com/ollama/ollama/blob/main/docs/faq.md
+
+  # ───────────────────── Extensions and packages (supply chain) ─────────────────────
+  - id: dev.extensions_and_packages
+    name: Browser and IDE extensions, global npm/pipx/uv packages, npm logs
+    category: Supply chain
+    os: [windows, linux, macos]
+    default: true
+    description: Manifests of every Chrome/Edge/Brave/Firefox extension and VS Code/Cursor extension, globally installed npm, pipx and uv packages, and npm install logs.
+    details: |
+      Malicious browser extensions (AI assistant clones that steal chats and
+      cookies, hijacked updates of legitimate ones) and IDE extensions (the
+      GlassWorm wave on Open VSX/VS Code in 2025) are a leading way into
+      developer and AI-user machines. Global npm/pipx packages and npm's own
+      install logs show which package versions were pulled and when, which is
+      how a poisoned release is tied to a host. Only manifests and logs are
+      taken, not the extension code (use the executable scan for that).
+      Usually under 50 MB.
+    sources:
+      # Chromium-based browsers
+      - { path: 'C:\Users\%user%\AppData\Local\Google\Chrome\User Data\*\Extensions\*\*\', mask: 'manifest.json', label: Chrome extensions }
+      - { path: 'C:\Users\%user%\AppData\Local\Microsoft\Edge\User Data\*\Extensions\*\*\', mask: 'manifest.json', label: Edge extensions }
+      - { path: 'C:\Users\%user%\AppData\Local\BraveSoftware\Brave-Browser\User Data\*\Extensions\*\*\', mask: 'manifest.json', label: Brave extensions }
+      - { path: 'C:\Users\%user%\AppData\Local\Google\Chrome\User Data\*\', mask: 'Secure Preferences', label: Chrome extension install state }
+      - { path: 'C:\Users\%user%\AppData\Local\Microsoft\Edge\User Data\*\', mask: 'Secure Preferences' }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Mozilla\Firefox\Profiles\*\', mask: 'extensions.json', label: Firefox add-ons }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Mozilla\Firefox\Profiles\*\', mask: 'addons.json' }
+      - { path: '/home/%user%/.config/google-chrome/*/Extensions/*/*/', mask: 'manifest.json' }
+      - { path: '/home/%user%/.config/chromium/*/Extensions/*/*/', mask: 'manifest.json' }
+      - { path: '/home/%user%/.config/microsoft-edge/*/Extensions/*/*/', mask: 'manifest.json' }
+      - { path: '/home/%user%/.config/BraveSoftware/Brave-Browser/*/Extensions/*/*/', mask: 'manifest.json' }
+      - { path: '/home/%user%/.config/google-chrome/*/', mask: 'Secure Preferences' }
+      - { path: '/home/%user%/.mozilla/firefox/*/', mask: 'extensions.json' }
+      - { path: '/Users/%user%/Library/Application Support/Google/Chrome/*/Extensions/*/*/', mask: 'manifest.json' }
+      - { path: '/Users/%user%/Library/Application Support/Microsoft Edge/*/Extensions/*/*/', mask: 'manifest.json' }
+      - { path: '/Users/%user%/Library/Application Support/BraveSoftware/Brave-Browser/*/Extensions/*/*/', mask: 'manifest.json' }
+      - { path: '/Users/%user%/Library/Application Support/Arc/User Data/*/Extensions/*/*/', mask: 'manifest.json' }
+      - { path: '/Users/%user%/Library/Application Support/Google/Chrome/*/', mask: 'Secure Preferences' }
+      - { path: '/Users/%user%/Library/Application Support/Firefox/Profiles/*/', mask: 'extensions.json' }
+      # IDE extensions
+      - { path: 'C:\Users\%user%\.vscode\extensions\', mask: 'extensions.json', label: VS Code extensions }
+      - { path: 'C:\Users\%user%\.vscode\extensions\*\', mask: 'package.json' }
+      - { path: 'C:\Users\%user%\.cursor\extensions\', mask: 'extensions.json', label: Cursor extensions }
+      - { path: 'C:\Users\%user%\.cursor\extensions\*\', mask: 'package.json' }
+      - { path: '/home/%user%/.vscode/extensions/', mask: 'extensions.json' }
+      - { path: '/home/%user%/.vscode/extensions/*/', mask: 'package.json' }
+      - { path: '/home/%user%/.vscode-server/extensions/*/', mask: 'package.json', label: VS Code Remote server extensions }
+      - { path: '/home/%user%/.cursor/extensions/*/', mask: 'package.json' }
+      - { path: '/Users/%user%/.vscode/extensions/', mask: 'extensions.json' }
+      - { path: '/Users/%user%/.vscode/extensions/*/', mask: 'package.json' }
+      - { path: '/Users/%user%/.cursor/extensions/*/', mask: 'package.json' }
+      # npm / pipx / uv / bun
+      - { path: 'C:\Users\%user%\AppData\Roaming\npm\node_modules\*\', mask: 'package.json', label: global npm packages }
+      - { path: 'C:\Users\%user%\AppData\Roaming\npm\node_modules\@*\*\', mask: 'package.json' }
+      - { path: 'C:\Users\%user%\AppData\Local\npm-cache\_logs\', label: npm install logs }
+      - { path: '/usr/lib/node_modules/*/', mask: 'package.json' }
+      - { path: '/usr/local/lib/node_modules/*/', mask: 'package.json' }
+      - { path: '/opt/homebrew/lib/node_modules/*/', mask: 'package.json' }
+      - { path: '/home/%user%/.npm-global/lib/node_modules/*/', mask: 'package.json' }
+      - { path: '/home/%user%/.nvm/versions/node/*/lib/node_modules/*/', mask: 'package.json' }
+      - { path: '/Users/%user%/.nvm/versions/node/*/lib/node_modules/*/', mask: 'package.json' }
+      - { path: '/home/%user%/.npm/_logs/' }
+      - { path: '/Users/%user%/.npm/_logs/' }
+      - { path: '/root/.npm/_logs/' }
+      - { path: '/home/%user%/.bun/install/global/', mask: 'package.json' }
+      - { path: '/Users/%user%/.bun/install/global/', mask: 'package.json' }
+      - { path: '/home/%user%/.local/share/pipx/venvs/*/', mask: 'pipx_metadata.json', label: pipx packages }
+      - { path: '/Users/%user%/.local/share/pipx/venvs/*/', mask: 'pipx_metadata.json' }
+      - { path: '/home/%user%/.local/share/uv/tools/*/', mask: 'uv-receipt.toml', label: uv tools }
+      - { path: '/Users/%user%/.local/share/uv/tools/*/', mask: 'uv-receipt.toml' }
+    references:
+      - https://www.koi.ai/blog/glassworm-first-self-propagating-worm-using-invisible-code-hits-openvsx-marketplace
+      - https://www.wiz.io/blog/s1ngularity-supply-chain-attack
+
+  # ───────────────────── Credentials (sensitive) ─────────────────────
+  - id: dev.credential_files
+    name: Cloud, AI and developer credential files (contain secrets)
+    category: Credentials
+    os: [windows, linux, macos]
+    description: AWS, Azure, Google Cloud, Kubernetes, Docker, GitHub CLI, npm/PyPI, Hugging Face and git credential files, plus SSH keys. Store the output encrypted.
+    details: |
+      Answers "which secrets could the attacker or a malicious package have
+      read?" so they can be rotated, and gives the key ids to search in cloud
+      audit logs (CloudTrail, Entra sign-ins, GCP audit). Infostealers and
+      poisoned packages harvest exactly these files.
+      THE OUTPUT CONTAINS LIVE SECRETS. Collect only when the case needs it and
+      keep the evidence encrypted. Under 10 MB.
+    sources:
+      - { path: 'C:\Users\%user%\.aws\', recursive: true, label: AWS }
+      - { path: 'C:\Users\%user%\.azure\', mask: '*.json', label: Azure CLI }
+      - { path: 'C:\Users\%user%\.azure\', mask: 'msal_token_cache*' }
+      - { path: 'C:\Users\%user%\AppData\Roaming\gcloud\', recursive: true, label: Google Cloud SDK }
+      - { path: 'C:\Users\%user%\.kube\', mask: 'config', label: Kubernetes }
+      - { path: 'C:\Users\%user%\.docker\', mask: 'config.json', label: Docker registries }
+      - { path: 'C:\Users\%user%\AppData\Roaming\GitHub CLI\', mask: 'hosts.yml', label: GitHub CLI }
+      - { path: 'C:\Users\%user%\', mask: '.git-credentials' }
+      - { path: 'C:\Users\%user%\', mask: '.gitconfig' }
+      - { path: 'C:\Users\%user%\', mask: '.npmrc' }
+      - { path: 'C:\Users\%user%\', mask: '.pypirc' }
+      - { path: 'C:\Users\%user%\', mask: '_netrc' }
+      - { path: 'C:\Users\%user%\.cache\huggingface\', mask: 'token', label: Hugging Face }
+      - { path: 'C:\Users\%user%\.terraform.d\', mask: 'credentials.tfrc.json' }
+      - { path: 'C:\Users\%user%\.ssh\', label: SSH keys and config }
+      - { path: '/home/%user%/.aws/', recursive: true }
+      - { path: '/home/%user%/.azure/', mask: '*.json' }
+      - { path: '/home/%user%/.azure/', mask: 'msal_token_cache*' }
+      - { path: '/home/%user%/.config/gcloud/', recursive: true }
+      - { path: '/home/%user%/.kube/', mask: 'config' }
+      - { path: '/home/%user%/.docker/', mask: 'config.json' }
+      - { path: '/home/%user%/.config/gh/', mask: 'hosts.yml' }
+      - { path: '/home/%user%/', mask: '.git-credentials' }
+      - { path: '/home/%user%/', mask: '.gitconfig' }
+      - { path: '/home/%user%/', mask: '.npmrc' }
+      - { path: '/home/%user%/', mask: '.pypirc' }
+      - { path: '/home/%user%/', mask: '.netrc' }
+      - { path: '/home/%user%/.cache/huggingface/', mask: 'token' }
+      - { path: '/home/%user%/.terraform.d/', mask: 'credentials.tfrc.json' }
+      - { path: '/home/%user%/.ssh/' }
+      - { path: '/root/.aws/', recursive: true }
+      - { path: '/root/.kube/', mask: 'config' }
+      - { path: '/root/.docker/', mask: 'config.json' }
+      - { path: '/root/.ssh/' }
+      - { path: '/root/', mask: '.git-credentials' }
+      - { path: '/etc/kubernetes/', mask: '*.conf' }
+      - { path: '/Users/%user%/.aws/', recursive: true }
+      - { path: '/Users/%user%/.azure/', mask: '*.json' }
+      - { path: '/Users/%user%/.azure/', mask: 'msal_token_cache*' }
+      - { path: '/Users/%user%/.config/gcloud/', recursive: true }
+      - { path: '/Users/%user%/.kube/', mask: 'config' }
+      - { path: '/Users/%user%/.docker/', mask: 'config.json' }
+      - { path: '/Users/%user%/.config/gh/', mask: 'hosts.yml' }
+      - { path: '/Users/%user%/', mask: '.git-credentials' }
+      - { path: '/Users/%user%/', mask: '.gitconfig' }
+      - { path: '/Users/%user%/', mask: '.npmrc' }
+      - { path: '/Users/%user%/', mask: '.pypirc' }
+      - { path: '/Users/%user%/', mask: '.netrc' }
+      - { path: '/Users/%user%/.cache/huggingface/', mask: 'token' }
+      - { path: '/Users/%user%/.ssh/' }

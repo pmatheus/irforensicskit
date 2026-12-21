@@ -1,0 +1,208 @@
+# irkit
+
+Live-response collection from a USB stick for Windows, Linux and macOS:
+physical memory plus a selectable set of triage artifacts, written to a
+destination you choose, with SHA-256 for every file and a manifest.
+
+Use it when imaging the whole disk is not possible or there is not enough
+space, and as the default way to capture memory.
+
+- **Presets with plain descriptions**: Memory only, Basic collection, SANS triage,
+  KAPE triage, and Full + executables. Pick one, then add or remove single
+  artifacts.
+- **Full KAPE target coverage, no download wall**: all 388 KapeFiles targets
+  and 40 compound targets (`!SANS_Triage`, `!BasicCollection`, `KapeTriage`,
+  `ServerTriage`, `WebBrowsers`, `RemoteAdmin`…) ship as toggles, next to
+  irkit's own curated Windows, Linux and macOS artifacts.
+- **Locked files read raw**: registry hives in use, `$MFT`, `$LogFile`,
+  `$UsnJrnl:$J` (leading sparse part skipped), `$Secure:$SDS`, Amcache, SRUM
+  and the event logs are read straight from the NTFS volume when a normal
+  copy is refused.
+- **Live state from the system's own tools**: network connections with their
+  process, DNS cache, ARP, routes, port proxies, firewall rules, logged-on
+  sessions, services and drivers, WMI subscriptions, named pipes, Defender
+  exclusions, BITS jobs (Windows); sockets, kernel modules and taint, eBPF
+  programs, deleted-but-running binaries, systemd units (Linux); background
+  task items (`sfltool dumpbtm`), system extensions, profiles (macOS).
+  Programs are called by absolute path, each with a timeout.
+- **AI-era evidence**: transcripts, command history, settings, hooks,
+  permissions and MCP servers of AI coding agents (Claude Code, Codex, Gemini
+  CLI, Copilot, Cursor, Cline, Roo, OpenCode, Aider, Goose, Windsurf, Kiro),
+  Claude Desktop MCP config and logs, Ollama and LM Studio, Windows Recall,
+  browser and IDE extension manifests, global npm/pipx/uv packages and npm
+  install logs; on request, cloud/AI/developer credential files to know what
+  to rotate.
+- **DevOps and cloud footholds**: the configs that make routine commands run
+  something else (AWS CLI `credential_process` and `!` aliases, kubeconfig
+  `exec:` plugins, Docker credential helpers and CLI plugins, Terraform
+  `provider_installation`/`dev_overrides`, Helm/krew plugins, Git hooksPath
+  and aliases, direnv), gcloud and az command logs; Kubernetes/k3s/RKE2
+  static-pod and auto-deploy manifests, audit logs and registries; Ansible,
+  Salt, Puppet, Chef and cloud-init user-data; GitHub Actions, GitLab,
+  Jenkins and Azure DevOps runners; AWS SSM, Azure Run Command and Google
+  guest agent logs; Docker/Podman `inspect`, WSL, Lima/Colima and Rancher
+  Desktop.
+- **Domain controllers**: `NTDS.dit` with its logs and SYSVOL are in every
+  preset; nothing is taken on machines that are not DCs.
+- **Executable inventory**: every PE/ELF/Mach-O/script (found by content,
+  not extension; object files and source code skipped) with MD5, SHA-1,
+  SHA-256, TLSH and ssdeep, hashed on several threads; optionally the files
+  themselves, deduplicated by SHA-256.
+- **GUI** (`irkit-gui`) with preset cards, search, collapsible categories, a
+  description of what each artifact proves and exactly which files it takes,
+  per-artifact size estimates and progress. It draws in software, so it opens
+  on VMs without a GPU and over RDP.
+- **TUI** (`irkit` with no arguments) with the same features in a terminal,
+  over SSH and on Server Core: `1`–`5` presets, `/` search, space to toggle.
+- **CLI** for scripts and AI agents: `--json` everywhere, side-effect-free
+  `plan`, NDJSON events, stable exit codes.
+
+> Status: early development. Tested on Windows Server 2025, Arch Linux and
+> macOS; expect rough edges.
+
+## USB stick layout
+
+```
+irkit-usb/
+  windows/irkit.exe, irkit-gui.exe    (arm64/ for Windows on ARM)
+  windows-legacy/irkit.exe            Windows 7 / Server 2008 R2 / 2012 R2
+  linux/irkit, irkit-aarch64          static, any distribution
+  linux/irkit-gui                     glibc 2.17+
+  macos/irkit, irkit-gui              universal binary
+  artifacts/                          YAML definitions (edit or add your own)
+  tools/windows/winpmem_mini_*.exe    memory, Windows
+  tools/linux/avml                    memory, Linux
+  evidencias/                         default destination
+```
+
+Format the stick as **exFAT** or NTFS: FAT32 cannot hold a memory image
+larger than 4 GiB (irkit warns before starting).
+
+## Usage
+
+Run as Administrator / root.
+
+```bash
+irkit list                                   # presets, profiles and artifacts for this OS
+irkit show win.evtx                          # what an artifact collects and why
+irkit show sans                              # what a preset includes
+irkit plan -p sans -d E:\evidence            # dry run: sizes vs free space
+irkit collect -p sans -d E:\evidence --case IR-2026-014 --examiner "Name" -y
+irkit collect -p basic -a win.executables.hashes -d E:\evidence -y
+irkit collect -a live.processes,win.evtx --memory -d /mnt/usb -y --json
+irkit                                        # terminal UI
+```
+
+Exit codes: `0` ok, `1` failure, `2` finished with errors (see manifest),
+`3` refused (no space, no confirmation, nothing selected), `4` cancelled.
+
+Output:
+
+```
+<case>_<host>_<UTC>/
+  memory/memory.raw | memory.lime     + tool log (+ kernel symbol files on Linux)
+  live/system.json, processes.json
+  files/C/Windows/...  |  files/etc/...    ($UsnJrnl:$J is stored as $UsnJrnl_$J)
+  binaries/<artifact>/inventory.csv, inventory.jsonl
+  binaries/store/<sha256[..2]>/<sha256>     executable copies, when chosen
+  events.ndjson
+  manifest.json, manifest.json.sha256
+```
+
+Order of collection follows volatility: memory, then live state, then files.
+The destination is never inside the paths being collected, and irkit warns
+when it is on the system volume.
+
+## Memory
+
+| OS | Tool | Notes |
+|---|---|---|
+| Windows | WinPmem (Apache-2.0) | Signed driver; EDR products may alert on the driver load. WinPmem writes its driver to `%TEMP%` on the system drive and removes it afterwards, and exits with code 1 even after a complete image: irkit checks the image size and the "Driver Unloaded" line in its log instead. Needs an elevated prompt. |
+| Linux | AVML (MIT) | No kernel module needed. Also saves `/sys/kernel/btf/vmlinux`, `System.map` and `/proc/version` to build Volatility symbols. |
+| macOS | not possible | Apple does not allow physical memory reads on a live system (Apple Silicon, SIP). Collect triage instead. |
+
+`scripts/fetch-tools.sh` downloads both tools into `tools/`.
+
+## Presets
+
+| Preset | Memory | What you get | Typical size |
+|---|---|---|---|
+| Memory only | yes | RAM image plus live state: processes with command lines, network connections and owning process, DNS cache, ARP, routes, sessions, services, drivers, WMI subscriptions, named pipes (Windows); sockets, modules, eBPF, deleted binaries (Linux) | size of RAM |
+| Basic collection | no | Live state, plus on Windows: all registry hives (SYSTEM, SOFTWARE, SAM, SECURITY, NTUSER, UsrClass: ShellBags, BAM/DAM, UserAssist, ShimCache, USB, services, Run keys), event logs, Prefetch, Amcache, PCA, SRUM, LNK, jump lists, tasks, Recycle Bin, PowerShell history and profiles, WMI repository, Notepad tabs, RDP cache, BITS queue, `$MFT`, `$LogFile`, `$J`; `NTDS.dit` and SYSVOL on DCs. On Linux: logs, journal, auditd, accounts, shell history, SSH, cron, systemd, PAM/udev/module persistence, network config. On macOS: logs, launch items, background task items, TCC, quarantine, XProtect, profiles, accounts. Every OS: AI agents (30 days of transcripts), MCP, local LLMs, browser/IDE extensions, DevOps/IaC/CI configs and cloud agent logs, container inspect | 200 MB – 2 GB; more on heavy AI-agent users |
+| SANS triage | yes | Basic plus KAPE's `!SANS_Triage` and `ServerTriage` (browsers, cloud sync, remote-access tools, antivirus logs, messaging apps, Timeline, Windows Search, IIS/Exchange/SQL logs), full AI agent history, Linux/macOS browsers, containers, all of `/var/log` | 1 – 5 GB + RAM |
+| KAPE triage | yes | KAPE's `KapeTriage` and `ServerTriage` targets plus live state, DC files and AI agents | 1 – 4 GB + RAM |
+| Full + executables | yes | SANS triage plus every executable hashed (MD5, SHA-1, SHA-256, TLSH, ssdeep), executables in user-writable folders copied, pagefile/hiberfil, and cloud/AI/developer credential files (the output then holds live secrets) | large |
+
+The 35 other KAPE compound targets (`ServerTriage`, `WebBrowsers`,
+`RemoteAdmin`, `CloudStorage_All`, `Exchange`…) are under "More presets".
+Memory is a separate switch on every preset.
+
+## Artifacts
+
+Definitions are YAML (`artifacts/`), one entry per toggle:
+
+```yaml
+artifacts:
+  - id: win.prefetch
+    name: Prefetch
+    category: Execution
+    os: [windows]
+    default: true
+    description: One line next to the toggle.
+    details: |
+      What it contains, what it answers, typical size.
+    sources:
+      - { path: 'C:\Windows\Prefetch\', mask: '*.pf' }
+```
+
+`%user%` matches every user folder; on Windows `C:` means the system drive.
+`max_age_days: 30` on a source keeps only files changed in that window.
+`mask` is a glob, a literal name (NTFS metadata files and streams such as
+`$MFT` or `$UsnJrnl:$J` work), or `regex:<pattern>` as in KAPE.
+
+An executable scan is an artifact with `scan:` instead of `sources:`:
+
+```yaml
+  - id: win.executables.hashes
+    ...
+    scan:
+      roots: ['C:\Windows\', 'C:\Users\%user%\']
+      kinds: [pe, script]          # pe, elf, macho, script
+      max_size_mb: 100             # larger files: hashes without fuzzy hashes, not copied
+      copy: false                  # true stores the files too
+      exclude: ['\WinSxS\']
+```
+A live command is an artifact with `commands:`; the program may list
+alternatives, tried in order, and its output lands in `live/<artifact>/`:
+
+```yaml
+  - id: linux.live.network
+    ...
+    commands:
+      - { name: ss_tunap.txt, run: ['/usr/bin/ss|/usr/sbin/ss', '-tunapeO'], timeout_s: 60 }
+```
+
+Profiles (`artifacts/profiles/`) group artifacts, can `include` other
+profiles, and decide whether memory is taken.
+
+The bundled `windows/kapefiles.yaml` was generated from KapeFiles (MIT). To
+refresh it from a newer checkout (KAPE itself is not needed):
+
+```bash
+irkit import-kape KapeFiles/Targets --out artifacts/windows/kapefiles.yaml
+```
+
+## Building
+
+```bash
+cargo test --workspace
+cargo build --release -p irkit-cli -p irkit-gui
+```
+
+Cross builds and the USB package are produced by `.github/workflows/build.yml`.
+The Windows legacy binary uses the tier-3 `x86_64-win7-windows-msvc` target
+on nightly with `-Z build-std`.
+
+## License
+
+Apache-2.0. See [NOTICE](NOTICE) for bundled third-party tools.

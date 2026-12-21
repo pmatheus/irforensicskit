@@ -1,0 +1,138 @@
+# Linux artifacts beyond the core set: audit trail, persistence locations the
+# core set misses, network configuration, containers, browsers, all of /var/log.
+
+artifacts:
+  - id: linux.audit
+    name: auditd logs and rules
+    category: Logs
+    os: [linux]
+    default: true
+    description: /var/log/audit (execve, logins, file watches) and the audit rules in force.
+    details: |
+      When auditd runs, it is the closest thing to process-creation logging on
+      Linux: commands with arguments, user and terminal, plus SELinux denials.
+      The rules show what was watched (and whether an attacker removed rules).
+      Up to a few hundred MB.
+    sources:
+      - { path: '/var/log/audit/', recursive: true }
+      - { path: '/etc/audit/', recursive: true }
+
+  - id: linux.persistence_extra
+    name: More persistence locations (PAM, udev, modules, XDG autostart, shell profiles, MOTD, init.d)
+    category: Persistence
+    os: [linux]
+    default: true
+    description: PAM stacks, udev rules, module load lists, XDG autostart, every shell startup file, update-motd, init.d, packaged systemd units, ld.so config.
+    details: |
+      Places attackers use beyond cron and /etc/systemd/system: a PAM module that
+      logs passwords (pam_exec, a dropped .so), udev rules that run on device
+      events, kernel modules loaded at boot, desktop autostart entries, MOTD
+      scripts run as root at every SSH login, units dropped among the packaged
+      ones in /usr/lib/systemd, and per-user shell profiles. Under 20 MB.
+    sources:
+      - { path: '/etc/pam.d/' }
+      - { path: '/etc/security/', recursive: true }
+      - { path: '/etc/udev/rules.d/' }
+      - { path: '/usr/lib/udev/rules.d/' }
+      - { path: '/etc/modules-load.d/' }
+      - { path: '/etc/modprobe.d/' }
+      - { path: '/etc/', mask: 'modules' }
+      - { path: '/etc/xdg/autostart/' }
+      - { path: '/home/%user%/.config/autostart/' }
+      - { path: '/etc/update-motd.d/' }
+      - { path: '/etc/init.d/' }
+      - { path: '/usr/lib/systemd/system/', recursive: true, label: packaged systemd units }
+      - { path: '/usr/lib/systemd/user/', recursive: true }
+      - { path: '/etc/systemd/user/', recursive: true }
+      - { path: '/etc/', mask: 'ld.so.conf' }
+      - { path: '/etc/ld.so.conf.d/' }
+      - { path: '/etc/', mask: 'environment' }
+      - { path: '/etc/', mask: 'zshrc' }
+      - { path: '/etc/zsh/' }
+      - { path: '/home/%user%/', mask: '.bash_profile' }
+      - { path: '/home/%user%/', mask: '.bash_login' }
+      - { path: '/home/%user%/', mask: '.bash_logout' }
+      - { path: '/home/%user%/', mask: '.zprofile' }
+      - { path: '/home/%user%/', mask: '.zshenv' }
+      - { path: '/home/%user%/.config/fish/', mask: 'config.fish' }
+      - { path: '/root/', mask: '.bash_profile' }
+      - { path: '/root/', mask: '.zshrc' }
+      - { path: '/var/spool/anacron/' }
+      - { path: '/etc/', mask: 'anacrontab' }
+
+  - id: linux.network_config
+    name: Network and name resolution configuration
+    category: Network
+    os: [linux]
+    default: true
+    description: hosts, resolv.conf, nsswitch, NetworkManager/netplan/ifupdown configs, TCP wrappers, sshd and iptables saved rules.
+    details: |
+      DNS hijacking via /etc/hosts or resolv.conf, VPN and tunnel interfaces,
+      persisted firewall openings. Wi-Fi passwords in NetworkManager
+      connection files are not collected. Under 1 MB.
+    sources:
+      - { path: '/etc/', mask: 'hosts' }
+      - { path: '/etc/', mask: 'hosts.allow' }
+      - { path: '/etc/', mask: 'hosts.deny' }
+      - { path: '/etc/', mask: 'resolv.conf' }
+      - { path: '/etc/', mask: 'nsswitch.conf' }
+      - { path: '/etc/', mask: 'hostname' }
+      - { path: '/etc/netplan/' }
+      - { path: '/etc/network/', recursive: true }
+      - { path: '/etc/sysconfig/network-scripts/' }
+      - { path: '/etc/iptables/' }
+      - { path: '/etc/wireguard/', mask: '*.conf' }
+      - { path: '/etc/openvpn/', recursive: true, mask: '*.conf' }
+
+  - id: linux.containers
+    name: Docker, containerd and Kubernetes node state
+    category: Containers
+    os: [linux]
+    description: Container configs (image, command, mounts, env), container JSON logs, daemon settings and kubelet/static pod manifests.
+    details: |
+      Which containers ran, from which image, with which command, mounts
+      (a host / mount means full host access) and environment. Container stdout
+      logs can be large: check the plan. Kubernetes static pod manifests are a
+      persistence spot on nodes.
+    sources:
+      - { path: '/var/lib/docker/containers/*/', mask: 'config.v2.json' }
+      - { path: '/var/lib/docker/containers/*/', mask: 'hostconfig.json' }
+      - { path: '/var/lib/docker/containers/*/', mask: '*-json.log*', label: container stdout/stderr logs }
+      - { path: '/etc/docker/', recursive: true }
+      - { path: '/etc/containerd/', recursive: true }
+      - { path: '/etc/kubernetes/manifests/' }
+      - { path: '/var/lib/kubelet/', mask: 'config.yaml' }
+      - { path: '/var/log/containers/' }
+      - { path: '/var/log/pods/', recursive: true }
+
+  - id: linux.browsers
+    name: Browser history (Chrome, Chromium, Edge, Brave, Firefox)
+    category: Browsers
+    os: [linux]
+    description: History, downloads and session files of Chromium-based browsers and Firefox for every user.
+    details: |
+      Visits, downloads, searches; on servers with a desktop and on developer
+      workstations the browser is often where the initial access happened
+      (phishing, fake AI tools, malvertising). Cookies and saved passwords are
+      not collected. Usually under 500 MB.
+    sources:
+      - { path: '/home/%user%/.config/google-chrome/*/', mask: 'History*' }
+      - { path: '/home/%user%/.config/chromium/*/', mask: 'History*' }
+      - { path: '/home/%user%/.config/microsoft-edge/*/', mask: 'History*' }
+      - { path: '/home/%user%/.config/BraveSoftware/Brave-Browser/*/', mask: 'History*' }
+      - { path: '/home/%user%/.config/google-chrome/*/Sessions/' }
+      - { path: '/home/%user%/.mozilla/firefox/*/', mask: 'places.sqlite*' }
+      - { path: '/home/%user%/.mozilla/firefox/*/', mask: 'downloads.sqlite*' }
+      - { path: '/home/%user%/.mozilla/firefox/*/sessionstore-backups/' }
+      - { path: '/home/%user%/snap/firefox/common/.mozilla/firefox/*/', mask: 'places.sqlite*' }
+
+  - id: linux.var_log_all
+    name: All of /var/log
+    category: Logs
+    os: [linux]
+    description: Every file under /var/log (application, mail, database and web logs the curated entries do not name).
+    details: |
+      Catches logs of software the curated set does not know (databases, mail,
+      VPN, security agents, custom apps). Size varies a lot: check the plan.
+    sources:
+      - { path: '/var/log/', recursive: true }

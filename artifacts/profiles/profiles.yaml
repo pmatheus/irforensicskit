@@ -1,0 +1,239 @@
+# Profiles list artifacts for every OS; ids that do not apply to the running
+# OS are dropped when the profile is used. `include` pulls in another profile
+# (the KAPE compound targets live in windows/kapefiles.yaml).
+# `featured: true` profiles are the preset cards shown first in the GUI/TUI.
+
+profiles:
+  # ── building blocks (also selectable under "More presets") ──
+  - id: block.live
+    name: "Block: live state (network, DNS cache, sessions, services, drivers)"
+    description: System info, processes with command lines, and the live commands for this OS. Volatile; small.
+    artifacts: [live.system_info, live.processes, win.live.network, win.live.system, win.live.containers, linux.live.network, linux.live.system, linux.live.containers, macos.live.network, macos.live.system, macos.live.containers]
+
+  - id: block.ai
+    name: "Block: AI agents, MCP servers and local LLMs"
+    description: |
+      Transcripts, prompt and command history, settings, hooks, permissions and
+      MCP servers of AI coding agents and desktop apps (Claude Code, Codex,
+      Gemini CLI, Copilot, Cursor, Cline, Roo, OpenCode, Aider, Goose, Windsurf,
+      Kiro, Claude Desktop), Windows Recall snapshots on Copilot+ PCs, local LLM runtimes (Ollama, LM Studio), and browser/
+      IDE extensions and global packages. Small; first place to look when an
+      agent, a poisoned package or an AI-themed lure is involved.
+    include: [kape.aicodingagents]
+    artifacts: [kape.windowscopilotrecall, linux.ai_agents, macos.ai_agents, ai.desktop_mcp_local_llm, dev.extensions_and_packages]
+
+  - id: block.devops
+    name: "Block: DevOps, infrastructure-as-code, CI and cloud agents"
+    description: |
+      Where attackers hide on engineering and ops machines: cloud CLI configs
+      and command logs (AWS, gcloud, az), kubeconfig exec plugins, Docker
+      credential helpers and CLI plugins, Terraform provider overrides, Helm
+      plugins, Git hooks and aliases; Kubernetes/k3s/RKE2 node manifests and
+      audit logs; Ansible, Salt, Puppet, Chef and cloud-init; GitHub Actions,
+      GitLab, Jenkins and Azure DevOps runners; AWS SSM, Azure Run Command and
+      Google guest agent logs. Small unless a node keeps big audit logs.
+    artifacts: [devops.tool_config, devops.local_container_platforms, devops.kubernetes_nodes, devops.config_management, devops.ci_runners, cloud.guest_agents]
+
+  - id: block.dc
+    name: "Block: domain controller (NTDS.dit, SYSVOL)"
+    description: |
+      Active Directory database (NTDS.dit with its logs, read raw because it is
+      locked) and SYSVOL (GPOs and logon scripts, where attackers push
+      ransomware and scheduled tasks domain-wide). Nothing is collected on
+      machines that are not domain controllers. NTDS.dit holds every domain
+      password hash: keep the evidence encrypted.
+    artifacts: [kape.activedirectoryntds, kape.activedirectorysysvol]
+
+  - id: memory
+    name: Memory only
+    featured: true
+    summary: RAM image + network, DNS cache, sessions, services. Minutes; output the size of RAM.
+    description: |
+      Physical memory first, then the volatile state the OS can report: processes
+      with command lines, network connections with their owning process, DNS cache,
+      ARP, routes, logged-on sessions, services, drivers, WMI subscriptions, named
+      pipes. Use when you need volatile evidence fast and will image or triage the
+      disk later.
+    memory: true
+    include: [block.live]
+    artifacts: []
+
+  - id: basic
+    name: Basic collection
+    featured: true
+    summary: Registry, event logs, execution, AI agents/MCP, live network. Usually 200 MB - 2 GB.
+    description: |
+      The everyday triage set. On Windows: every registry hive (SYSTEM, SOFTWARE, SAM,
+      SECURITY, NTUSER.DAT, UsrClass.dat — so ShellBags, BAM/DAM, UserAssist, ShimCache,
+      USB devices, services, Run keys), event logs, Prefetch, Amcache, SRUM, LNK files,
+      jump lists, scheduled tasks, Recycle Bin metadata, PowerShell history and
+      profiles, the NTFS $MFT and $LogFile, and on domain controllers NTDS.dit and
+      SYSVOL. Same as KAPE's BasicCollection plus those extras.
+      On every OS: live network connections, DNS cache, sessions and services; AI
+      coding agent transcripts, MCP server configs, local LLMs, browser/IDE
+      extensions and global packages.
+      On Linux: auth/system logs, journal, auditd, accounts, shell history, SSH,
+      cron, systemd, PAM/udev/module persistence. On macOS: system logs, launch items, shell history,
+      quarantine, TCC, SSH, background task items, XProtect and profiles.
+    memory: false
+    include: [block.live, kape.basiccollection, block.dc, block.ai, block.devops]
+    artifacts:
+      - win.registry.system
+      - win.registry.user
+      - win.evtx
+      - win.amcache
+      - win.prefetch
+      - win.srum
+      - win.tasks
+      - win.startup
+      - win.lnk_jumplists
+      - win.powershell_history
+      - win.defender
+      - win.hosts
+      - win.persistence_extra
+      - kape.wbem
+      - kape.notepad
+      - kape.rdpcache
+      - linux.auth
+      - linux.syslog
+      - linux.journal
+      - linux.accounts
+      - linux.shell_history
+      - linux.ssh
+      - linux.cron
+      - linux.systemd_units
+      - linux.startup_misc
+      - linux.audit
+      - linux.persistence_extra
+      - linux.network_config
+      - macos.legacy_logs
+      - macos.launch_items
+      - macos.shell_history
+      - macos.quarantine
+      - macos.tcc
+      - macos.ssh
+      - macos.btm
+      - macos.persistence_extra
+      - macos.security_state
+      - macos.accounts_network
+
+  - id: sans
+    name: SANS triage
+    featured: true
+    summary: Basic + KAPE !SANS_Triage + ServerTriage + memory. Usually 1 - 5 GB plus RAM.
+    description: |
+      The collection taught in SANS FOR500/FOR508: everything in Basic plus the USN
+      journal ($J), browsers, cloud storage and sync clients, remote-access tools
+      (AnyDesk, TeamViewer, ScreenConnect...), antivirus logs, messaging apps, WMI
+      repository, RDP bitmap cache, Windows Timeline, Windows Search database, and
+      more, plus KAPE's ServerTriage (IIS, Exchange, SQL Server, OpenSSH server,
+      web server logs) where those exist. On Linux/macOS: the full set of logs and
+      system databases, browsers, containers and all of /var/log.
+    memory: true
+    include: [basic, kape.sans_triage, kape.servertriage]
+    artifacts:
+      - win.registry.regback
+      - win.wmi
+      - win.browsers
+      - win.rdp_cache
+      - linux.packages
+      - linux.web_logs
+      - macos.unified_logs
+      - macos.knowledgec
+      - macos.fsevents
+      - macos.browsers
+      - macos.browsers_more
+      - linux.browsers
+      - linux.containers
+      - linux.var_log_all
+      - linux.ai_agent_transcripts_all
+      - macos.ai_agent_transcripts_all
+
+  - id: kapetriage
+    name: KAPE triage
+    featured: true
+    summary: KAPE's KapeTriage target + memory. Usually 1 - 4 GB plus RAM.
+    description: |
+      The default target of KAPE: registry, event logs, file system metadata ($MFT,
+      $J, $LogFile), execution artifacts, browsers, remote-access and antivirus logs,
+      Windows Search and Timeline, plus ServerTriage, NTDS.dit/SYSVOL on domain
+      controllers, live state and AI agents/MCP. Close to SANS triage; pick
+      whichever your team's playbook and parsers expect. Linux/macOS get the same
+      set as SANS triage.
+    memory: true
+    include: [block.live, kape.kapetriage, kape.servertriage, block.dc, block.ai, block.devops]
+    artifacts:
+      - win.persistence_extra
+      - kape.windowsindexsearch
+      - kape.usbdeviceslogs
+      - linux.audit
+      - linux.persistence_extra
+      - linux.network_config
+      - linux.browsers
+      - linux.containers
+      - linux.ai_agent_transcripts_all
+      - macos.ai_agent_transcripts_all
+      - macos.btm
+      - macos.persistence_extra
+      - macos.security_state
+      - macos.accounts_network
+      - macos.browsers_more
+      - linux.auth
+      - linux.syslog
+      - linux.journal
+      - linux.accounts
+      - linux.shell_history
+      - linux.ssh
+      - linux.cron
+      - linux.systemd_units
+      - linux.startup_misc
+      - linux.packages
+      - linux.web_logs
+      - macos.unified_logs
+      - macos.legacy_logs
+      - macos.launch_items
+      - macos.shell_history
+      - macos.quarantine
+      - macos.tcc
+      - macos.knowledgec
+      - macos.fsevents
+      - macos.browsers
+      - macos.ssh
+
+  - id: full
+    name: Full + executables
+    featured: true
+    summary: SANS triage + every executable hashed (TLSH, ssdeep), user-folder executables copied. Large.
+    description: |
+      Everything in SANS triage, plus an inventory of every executable on the system
+      with MD5, SHA-1, SHA-256, TLSH and ssdeep, a copy of every executable and
+      script in user-writable folders (AppData, Temp, ProgramData, /tmp, home folders),
+      pagefile/swapfile/hiberfil on Windows, and cloud/AI/developer credential files
+      (to know what to rotate; the output then holds live secrets).
+      Use when the destination has room and you expect to hunt for malware offline.
+    memory: true
+    include: [sans]
+    artifacts:
+      - win.iis_logs
+      - win.memory_files
+      - dev.credential_files
+      - win.executables.hashes
+      - win.executables.user_writable
+      - linux.executables.hashes
+      - linux.executables.writable_copy
+      - macos.executables.hashes
+      - macos.executables.writable_copy
+
+  - id: triage
+    name: Curated triage + memory
+    description: Memory, then irkit's own curated Windows/Linux/macOS triage list (no KAPE targets).
+    memory: true
+    include: [basic]
+    artifacts: []
+
+  - id: triage-no-memory
+    name: Curated triage (no memory)
+    description: Same as Curated triage without the memory image; for small destinations.
+    memory: false
+    include: [basic]
+    artifacts: []

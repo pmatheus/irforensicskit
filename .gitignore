@@ -1,0 +1,13 @@
+/target
+/dd
+/dist
+/evidencias
+*.raw
+*.aff4
+*.lime
+# third-party binaries are downloaded by scripts/fetch-tools, never committed
+/tools/windows/*
+/tools/linux/*
+!/tools/windows/README.md
+!/tools/linux/README.md
+.DS_Store

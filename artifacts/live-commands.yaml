@@ -1,0 +1,294 @@
+# Volatile state read from the running system with its own tools, after the
+# memory image and before files. Programs are given by absolute path first
+# (alternatives separated by `|`) so a planted binary earlier in PATH is not
+# used. Output goes to live/<artifact id>/<name>; the manifest records the
+# program, exit code and duration of every command.
+#
+# Note: PowerShell commands are themselves recorded by PowerShell logging
+# (event 4104) when it is on. That is expected; the manifest times show which
+# entries came from the collection.
+
+artifacts:
+  # ───────────────────────── Windows ─────────────────────────
+  - id: win.live.network
+    name: Network connections, DNS cache, routes, shares
+    category: Live state
+    os: [windows]
+    default: true
+    description: Every TCP/UDP endpoint with its process, the DNS cache, ARP, routes, port proxies, SMB sessions and shares.
+    details: |
+      What the machine is talking to right now, and which process owns each
+      connection: C2 channels, tunnels (netsh portproxy, ssh -R), exfiltration,
+      malware or agents calling LLM APIs (api.openai.com, api.anthropic.com,
+      generativelanguage.googleapis.com) or paste/file sites. The DNS cache shows
+      names resolved in the last hours even when the connection is gone.
+      Disappears at shutdown. A few hundred KB.
+    commands:
+      - { name: netstat_anob.txt, run: ['%SystemRoot%\System32\NETSTAT.EXE', '-anob'], timeout_s: 120 }
+      - { name: netstat_ano.txt, run: ['%SystemRoot%\System32\NETSTAT.EXE', '-ano'] }
+      - name: tcp_connections.csv
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              "Get-NetTCPConnection | Select-Object LocalAddress,LocalPort,RemoteAddress,RemotePort,State,OwningProcess,CreationTime,@{n='ProcessName';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).ProcessName}},@{n='Path';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Path}} | ConvertTo-Csv -NoTypeInformation"]
+      - name: udp_endpoints.csv
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              "Get-NetUDPEndpoint | Select-Object LocalAddress,LocalPort,OwningProcess,CreationTime,@{n='Path';e={(Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Path}} | ConvertTo-Csv -NoTypeInformation"]
+      - { name: dns_cache.txt, run: ['%SystemRoot%\System32\ipconfig.exe', '/displaydns'] }
+      - name: dns_cache.csv
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              'Get-DnsClientCache | Select-Object Entry,Name,Type,Status,Section,TimeToLive,Data | ConvertTo-Csv -NoTypeInformation']
+      - { name: ipconfig_all.txt, run: ['%SystemRoot%\System32\ipconfig.exe', '/all'] }
+      - { name: arp.txt, run: ['%SystemRoot%\System32\ARP.EXE', '-a'] }
+      - { name: route.txt, run: ['%SystemRoot%\System32\ROUTE.EXE', 'print'] }
+      - { name: portproxy.txt, run: ['%SystemRoot%\System32\netsh.exe', 'interface', 'portproxy', 'show', 'all'] }
+      - { name: winhttp_proxy.txt, run: ['%SystemRoot%\System32\netsh.exe', 'winhttp', 'show', 'proxy'] }
+      - { name: firewall_profiles.txt, run: ['%SystemRoot%\System32\netsh.exe', 'advfirewall', 'show', 'allprofiles'] }
+      - { name: firewall_rules.txt, run: ['%SystemRoot%\System32\netsh.exe', 'advfirewall', 'firewall', 'show', 'rule', 'name=all', 'verbose'], timeout_s: 120 }
+      - { name: wlan_profiles.txt, run: ['%SystemRoot%\System32\netsh.exe', 'wlan', 'show', 'profiles'] }
+      - { name: net_use.txt, run: ['%SystemRoot%\System32\net.exe', 'use'] }
+      - { name: net_share.txt, run: ['%SystemRoot%\System32\net.exe', 'share'] }
+      - { name: net_session.txt, run: ['%SystemRoot%\System32\net.exe', 'session'] }
+      - name: smb_sessions.csv
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              'Get-SmbSession | Select-Object * | ConvertTo-Csv -NoTypeInformation; Get-SmbConnection | Select-Object * | ConvertTo-Csv -NoTypeInformation']
+
+  - id: win.live.system
+    name: Sessions, services, drivers, tasks, WMI persistence, Defender settings
+    category: Live state
+    os: [windows]
+    default: true
+    description: Logged-on users, services with binaries, loaded drivers, scheduled tasks, WMI event subscriptions, named pipes, Defender exclusions.
+    details: |
+      Persistence and tampering as the running system sees it:
+      - services and drivers with their image paths (a service pointing to a
+        script or a user folder, an unsigned driver: BYOVD and EDR killers);
+      - WMI event filters/consumers/bindings (fileless persistence);
+      - named pipes (Cobalt Strike, Sliver and other C2 frameworks use them);
+      - Defender preferences: exclusions added by attackers, disabled real-time
+        protection, and the threats Defender detected;
+      - who is logged on (console, RDP) and BITS jobs (download/persistence).
+      A few hundred KB; takes about a minute.
+    commands:
+      - { name: quser.txt, run: ['%SystemRoot%\System32\quser.exe'] }
+      - { name: qwinsta.txt, run: ['%SystemRoot%\System32\qwinsta.exe'] }
+      - { name: tasklist_svc.csv, run: ['%SystemRoot%\System32\tasklist.exe', '/svc', '/fo', 'csv'] }
+      - { name: tasklist_verbose.csv, run: ['%SystemRoot%\System32\tasklist.exe', '/v', '/fo', 'csv'], timeout_s: 120 }
+      - { name: tasklist_modules.csv, run: ['%SystemRoot%\System32\tasklist.exe', '/m', '/fo', 'csv'], timeout_s: 180 }
+      - name: services.csv
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              'Get-CimInstance Win32_Service | Select-Object Name,DisplayName,State,StartMode,ProcessId,PathName,StartName,Description | ConvertTo-Csv -NoTypeInformation']
+      - { name: drivers.csv, run: ['%SystemRoot%\System32\driverquery.exe', '/v', '/fo', 'csv'] }
+      - { name: drivers_signed.csv, run: ['%SystemRoot%\System32\driverquery.exe', '/si', '/fo', 'csv'] }
+      - { name: schtasks.csv, run: ['%SystemRoot%\System32\schtasks.exe', '/query', '/fo', 'csv', '/v'], timeout_s: 120 }
+      - name: wmi_persistence.txt
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              "foreach ($c in '__EventFilter','__EventConsumer','__FilterToConsumerBinding') { '=== ' + $c; Get-CimInstance -Namespace root/subscription -ClassName $c | Format-List * | Out-String -Width 4096 }"]
+      - name: startup_commands.csv
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              'Get-CimInstance Win32_StartupCommand | Select-Object Name,Command,Location,User | ConvertTo-Csv -NoTypeInformation']
+      - name: named_pipes.txt
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              '[System.IO.Directory]::GetFiles("\\.\pipe\")']
+      - name: defender_status.txt
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              "'=== Get-MpComputerStatus'; Get-MpComputerStatus | Format-List * | Out-String -Width 4096; '=== Get-MpPreference (look at Exclusion*)'; Get-MpPreference | Format-List * | Out-String -Width 4096; '=== Get-MpThreatDetection'; Get-MpThreatDetection | Format-List * | Out-String -Width 4096"]
+      - { name: bits_jobs.txt, run: ['%SystemRoot%\System32\bitsadmin.exe', '/list', '/allusers', '/verbose'] }
+      - { name: local_users.txt, run: ['%SystemRoot%\System32\net.exe', 'user'] }
+      - { name: local_admins.txt, run: ['%SystemRoot%\System32\net.exe', 'localgroup', 'administrators'] }
+      - { name: rdp_users.txt, run: ['%SystemRoot%\System32\net.exe', 'localgroup', 'Remote Desktop Users'] }
+      - { name: whoami_all.txt, run: ['%SystemRoot%\System32\whoami.exe', '/all'] }
+      - { name: systeminfo.txt, run: ['%SystemRoot%\System32\systeminfo.exe'], timeout_s: 120 }
+      - name: hotfixes.csv
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              'Get-HotFix | Select-Object HotFixID,Description,InstalledOn,InstalledBy | ConvertTo-Csv -NoTypeInformation']
+      - name: installed_software.csv
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              "Get-ItemProperty 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*','HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Select-Object DisplayName,DisplayVersion,Publisher,InstallDate,InstallLocation,UninstallString | ConvertTo-Csv -NoTypeInformation"]
+      - name: powershell_logging_policy.txt
+        run: ['%SystemRoot%\System32\reg.exe', 'query', 'HKLM\SOFTWARE\Policies\Microsoft\Windows\PowerShell', '/s']
+      - { name: auditpol.txt, run: ['%SystemRoot%\System32\auditpol.exe', '/get', '/category:*'] }
+
+  - id: win.live.containers
+    name: Containers and WSL (Docker, WSL distributions)
+    category: Live state
+    os: [windows]
+    default: true
+    description: Running and stopped Docker containers with their full configuration, images, and the WSL distributions on the machine.
+    details: |
+      A WSL distribution or a container is a Linux system the Windows EDR does
+      not see into: attackers run tools and tunnels there. `docker inspect`
+      shows each container's image, command, mounts (a C:\ mount is full host
+      access), ports and environment. Commands that are not installed are
+      skipped. Under 5 MB.
+    commands:
+      - { name: wsl_list.txt, run: ['%SystemRoot%\System32\wsl.exe', '--list', '--verbose'] }
+      - { name: docker_ps.txt, run: ['C:\Program Files\Docker\Docker\resources\bin\docker.exe|docker.exe', 'ps', '-a', '--no-trunc'] }
+      - { name: docker_images.txt, run: ['C:\Program Files\Docker\Docker\resources\bin\docker.exe|docker.exe', 'images', '--digests', '--no-trunc'] }
+      - name: docker_inspect.json
+        run: ['%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+              "$d = Get-Command docker.exe -ErrorAction SilentlyContinue; if ($d) { $ids = & $d.Source ps -aq; if ($ids) { & $d.Source inspect $ids } }"]
+
+  # ───────────────────────── Linux ─────────────────────────
+  - id: linux.live.network
+    name: Network connections, routes, firewall, DNS
+    category: Live state
+    os: [linux]
+    default: true
+    description: Sockets with their processes (ss), addresses, routes, ARP neighbours, firewall rules and resolver state.
+    details: |
+      Who the host is talking to and which process owns each socket: reverse
+      shells, tunnels, miners' pool connections, agents calling LLM APIs. Firewall
+      rules show what an attacker opened. Disappears at reboot. Under 1 MB.
+    commands:
+      - { name: ss_tunap.txt, run: ['/usr/bin/ss|/usr/sbin/ss|/bin/ss|/sbin/ss', '-tunapeO'] }
+      - { name: ss_listening.txt, run: ['/usr/bin/ss|/usr/sbin/ss|/bin/ss|/sbin/ss', '-tulpnO'] }
+      - { name: netstat_tunap.txt, run: ['/usr/bin/netstat|/bin/netstat|/usr/sbin/netstat', '-tunap'] }
+      - { name: ip_addr.txt, run: ['/usr/sbin/ip|/sbin/ip|/usr/bin/ip|/bin/ip', 'addr'] }
+      - { name: ip_route.txt, run: ['/usr/sbin/ip|/sbin/ip|/usr/bin/ip|/bin/ip', 'route', 'show', 'table', 'all'] }
+      - { name: ip_neigh.txt, run: ['/usr/sbin/ip|/sbin/ip|/usr/bin/ip|/bin/ip', 'neigh'] }
+      - { name: ip_link.txt, run: ['/usr/sbin/ip|/sbin/ip|/usr/bin/ip|/bin/ip', '-d', 'link'] }
+      - { name: iptables_save.txt, run: ['/usr/sbin/iptables-save|/sbin/iptables-save|/usr/bin/iptables-save'] }
+      - { name: ip6tables_save.txt, run: ['/usr/sbin/ip6tables-save|/sbin/ip6tables-save|/usr/bin/ip6tables-save'] }
+      - { name: nft_ruleset.txt, run: ['/usr/sbin/nft|/sbin/nft|/usr/bin/nft', 'list', 'ruleset'] }
+      - { name: resolvectl.txt, run: ['/usr/bin/resolvectl', 'status'] }
+      - { name: lsof_network.txt, run: ['/usr/bin/lsof|/usr/sbin/lsof|/bin/lsof', '-nP', '-i'], timeout_s: 120 }
+
+  - id: linux.live.system
+    name: Sessions, modules, services, mounts, suspicious processes
+    category: Live state
+    os: [linux]
+    default: true
+    description: Logged-on users, kernel modules and taint, eBPF programs, systemd units and timers, mounts, deleted-but-running binaries, temp folders listing.
+    details: |
+      - Kernel modules, the kernel taint flag and loaded eBPF programs show
+        rootkits (LKM and eBPF based) and unsigned modules.
+      - Processes whose binary was deleted after start are a classic sign of
+        in-memory implants and miners. After a package upgrade without a
+        reboot many system daemons show up too: compare paths with the
+        package manager log.
+      - systemd units and timers, with their state, show service persistence.
+      - A full listing of /tmp, /var/tmp and /dev/shm (names, owners, times)
+        shows staged tools even when they are not copied.
+      Under 5 MB.
+    commands:
+      - { name: who.txt, run: ['/usr/bin/who|/bin/who', '-a'] }
+      - { name: w.txt, run: ['/usr/bin/w|/bin/w'] }
+      - { name: last.txt, run: ['/usr/bin/last|/bin/last', '-Faiwx'] }
+      - { name: lastb.txt, run: ['/usr/bin/lastb|/bin/lastb', '-Faiw'] }
+      - { name: uname.txt, run: ['/usr/bin/uname|/bin/uname', '-a'] }
+      - { name: uptime.txt, run: ['/usr/bin/uptime|/bin/uptime'] }
+      - { name: lsmod.txt, run: ['/usr/sbin/lsmod|/sbin/lsmod|/usr/bin/lsmod|/bin/lsmod'] }
+      - { name: kernel_tainted.txt, run: ['/bin/sh', '-c', 'cat /proc/sys/kernel/tainted; echo; cat /proc/cmdline'] }
+      - { name: bpf_programs.txt, run: ['/usr/sbin/bpftool|/usr/bin/bpftool|/sbin/bpftool', 'prog', 'show'] }
+      - { name: ps_tree.txt, run: ['/usr/bin/ps|/bin/ps', 'auxwwf'] }
+      - { name: ps_full.txt, run: ['/usr/bin/ps|/bin/ps', '-eo', 'pid,ppid,uid,user,lstart,etimes,stat,exe,args', '--no-headers', 'ww'] }
+      - name: deleted_binaries.txt
+        run: ['/bin/sh', '-c', 'for p in /proc/[0-9]*; do e=$(readlink "$p/exe" 2>/dev/null); case "$e" in *"(deleted)"*) echo "${p#/proc/} $e $(tr "\0" " " < "$p/cmdline")";; esac; done']
+      - name: preload_and_env.txt
+        run: ['/bin/sh', '-c', 'echo "== /etc/ld.so.preload"; cat /etc/ld.so.preload 2>/dev/null; echo "== processes with LD_PRELOAD"; grep -la LD_PRELOAD /proc/[0-9]*/environ 2>/dev/null']
+      - { name: systemctl_units.txt, run: ['/usr/bin/systemctl|/bin/systemctl', 'list-units', '--all', '--no-pager', '--no-legend'] }
+      - { name: systemctl_unit_files.txt, run: ['/usr/bin/systemctl|/bin/systemctl', 'list-unit-files', '--no-pager', '--no-legend'] }
+      - { name: systemctl_timers.txt, run: ['/usr/bin/systemctl|/bin/systemctl', 'list-timers', '--all', '--no-pager'] }
+      - { name: mount.txt, run: ['/usr/bin/findmnt|/bin/findmnt', '-A'] }
+      - { name: df.txt, run: ['/usr/bin/df|/bin/df', '-hT'] }
+      - { name: lsblk.txt, run: ['/usr/bin/lsblk|/bin/lsblk', '-f'] }
+      - { name: tmp_listing.txt, run: ['/usr/bin/ls|/bin/ls', '-laR', '--time-style=full-iso', '/tmp', '/var/tmp', '/dev/shm'], timeout_s: 60 }
+      - { name: getent_passwd.txt, run: ['/usr/bin/getent|/bin/getent', 'passwd'] }
+      - { name: auditctl_rules.txt, run: ['/usr/sbin/auditctl|/sbin/auditctl', '-l'] }
+      - { name: docker_ps.txt, run: ['/usr/bin/docker|/usr/local/bin/docker', 'ps', '-a', '--no-trunc'] }
+      - { name: docker_images.txt, run: ['/usr/bin/docker|/usr/local/bin/docker', 'images', '--digests', '--no-trunc'] }
+      - { name: crictl_ps.txt, run: ['/usr/bin/crictl|/usr/local/bin/crictl', 'ps', '-a'] }
+
+  - id: linux.live.containers
+    name: Containers and Kubernetes (Docker, Podman, k3s/RKE2/kubeadm)
+    category: Live state
+    os: [linux]
+    default: true
+    description: Full configuration of every Docker and Podman container, networks and volumes, and on Kubernetes nodes the pods, DaemonSets, CronJobs and role bindings seen by the node's admin config.
+    details: |
+      `inspect` gives each container's image, command, mounts, privileges,
+      ports and environment: look for privileged containers, host `/` or
+      docker.sock mounts and images from unknown registries. On a control-plane
+      node the node's own admin config is used to list pods, DaemonSets and
+      CronJobs (attackers' favourite cluster persistence) and cluster role
+      bindings (who got cluster-admin). These calls only read from the API
+      server. Commands that are not installed are skipped. Under 20 MB.
+    commands:
+      - { name: docker_inspect.json, run: ['/bin/sh', '-c', 'ids=$(docker ps -aq 2>/dev/null); if [ -n "$ids" ]; then docker inspect $ids; fi'], timeout_s: 120 }
+      - { name: docker_networks.txt, run: ['/usr/bin/docker|/usr/local/bin/docker', 'network', 'ls', '--no-trunc'] }
+      - { name: docker_volumes.txt, run: ['/usr/bin/docker|/usr/local/bin/docker', 'volume', 'ls'] }
+      - { name: docker_info.txt, run: ['/usr/bin/docker|/usr/local/bin/docker', 'info'] }
+      - { name: podman_ps.txt, run: ['/usr/bin/podman|/usr/local/bin/podman', 'ps', '-a', '--no-trunc'] }
+      - { name: podman_inspect.json, run: ['/bin/sh', '-c', 'ids=$(podman ps -aq 2>/dev/null); if [ -n "$ids" ]; then podman inspect $ids; fi'], timeout_s: 120 }
+      - name: k8s_workloads.txt
+        timeout_s: 120
+        run: ['/bin/sh', '-c', 'for c in /etc/kubernetes/admin.conf /etc/rancher/k3s/k3s.yaml /etc/rancher/rke2/rke2.yaml; do [ -r "$c" ] || continue; K=$(command -v kubectl || ls /var/lib/rancher/rke2/bin/kubectl /usr/local/bin/k3s 2>/dev/null | head -1); [ -n "$K" ] || exit 0; case "$K" in *k3s) K="$K kubectl";; esac; echo "== $c"; for r in nodes pods daemonsets deployments cronjobs jobs; do echo "--- $r"; $K --kubeconfig "$c" --request-timeout=20s get $r -A -o wide 2>&1; done; exit 0; done']
+      - name: k8s_rbac.yaml
+        timeout_s: 120
+        run: ['/bin/sh', '-c', 'for c in /etc/kubernetes/admin.conf /etc/rancher/k3s/k3s.yaml /etc/rancher/rke2/rke2.yaml; do [ -r "$c" ] || continue; K=$(command -v kubectl || ls /var/lib/rancher/rke2/bin/kubectl /usr/local/bin/k3s 2>/dev/null | head -1); [ -n "$K" ] || exit 0; case "$K" in *k3s) K="$K kubectl";; esac; $K --kubeconfig "$c" --request-timeout=20s get clusterrolebindings,rolebindings,mutatingwebhookconfigurations,validatingwebhookconfigurations -A -o yaml 2>&1; exit 0; done']
+
+  # ───────────────────────── macOS ─────────────────────────
+  - id: macos.live.network
+    name: Network connections, routes, DNS, proxies
+    category: Live state
+    os: [macos]
+    default: true
+    description: Sockets with their processes (lsof), routes, ARP, interfaces, DNS resolvers and proxy settings.
+    details: |
+      Who the Mac is talking to and which process owns each connection, plus the
+      resolver and proxy configuration (a rogue proxy or DNS server is a common
+      infostealer and adware trick). Under 1 MB.
+    commands:
+      - { name: lsof_network.txt, run: ['/usr/sbin/lsof', '-nP', '-i'], timeout_s: 120 }
+      - { name: netstat_an.txt, run: ['/usr/sbin/netstat', '-anv'] }
+      - { name: netstat_routes.txt, run: ['/usr/sbin/netstat', '-rn'] }
+      - { name: arp.txt, run: ['/usr/sbin/arp', '-an'] }
+      - { name: ifconfig.txt, run: ['/sbin/ifconfig', '-a'] }
+      - { name: scutil_dns.txt, run: ['/usr/sbin/scutil', '--dns'] }
+      - { name: scutil_proxy.txt, run: ['/usr/sbin/scutil', '--proxy'] }
+      - { name: pf_rules.txt, run: ['/sbin/pfctl', '-sr'] }
+
+  - id: macos.live.system
+    name: Background items, extensions, profiles, sessions, security state
+    category: Live state
+    os: [macos]
+    default: true
+    description: Background task items (sfltool), launchd jobs, system and kernel extensions, configuration profiles, logged-on users, SIP/Gatekeeper/FileVault state.
+    details: |
+      - `sfltool dumpbtm` lists every login item, launch agent and daemon macOS
+        tracks (macOS 13+), with the app that registered it: the best single view
+        of persistence on a Mac.
+      - Configuration profiles installed by an attacker can add root CAs,
+        proxies or allow-lists.
+      - System and kernel extensions show network filters and kernel code.
+      Under 2 MB.
+    commands:
+      - { name: sfltool_dumpbtm.txt, run: ['/usr/bin/sfltool', 'dumpbtm'], timeout_s: 60 }
+      - { name: launchctl_list.txt, run: ['/bin/launchctl', 'list'] }
+      - { name: systemextensions.txt, run: ['/usr/bin/systemextensionsctl', 'list'] }
+      - { name: kmutil_loaded.txt, run: ['/usr/bin/kmutil', 'showloaded', '--list-only'], timeout_s: 60 }
+      - { name: profiles.txt, run: ['/usr/bin/profiles', 'list', '-all'] }
+      - { name: who.txt, run: ['/usr/bin/who', '-a'] }
+      - { name: last.txt, run: ['/usr/bin/last'] }
+      - { name: ps_full.txt, run: ['/bin/ps', '-axwwo', 'user,pid,ppid,lstart,etime,stat,command'] }
+      - { name: csrutil.txt, run: ['/usr/bin/csrutil', 'status'] }
+      - { name: spctl.txt, run: ['/usr/sbin/spctl', '--status'] }
+      - { name: fdesetup.txt, run: ['/usr/bin/fdesetup', 'status'] }
+      - { name: sw_vers.txt, run: ['/usr/bin/sw_vers'] }
+      - { name: dscl_users.txt, run: ['/usr/bin/dscl', '.', '-list', '/Users', 'UniqueID'] }
+      - { name: admin_group.txt, run: ['/usr/bin/dscl', '.', '-read', '/Groups/admin', 'GroupMembership'] }
+      - { name: tmp_listing.txt, run: ['/bin/ls', '-laRT', '/private/tmp', '/private/var/tmp', '/Users/Shared'], timeout_s: 60 }
+
+  - id: macos.live.containers
+    name: Containers and local VMs (Docker Desktop, Colima, Lima, Rancher Desktop)
+    category: Live state
+    os: [macos]
+    default: true
+    description: Docker containers with their full configuration and the Lima/Colima VMs on the Mac.
+    details: |
+      Containers and the Linux VM that hosts them are outside the Mac's own
+      security tools. Commands that are not installed are skipped. Under 5 MB.
+    commands:
+      - { name: docker_ps.txt, run: ['/usr/local/bin/docker|/opt/homebrew/bin/docker', 'ps', '-a', '--no-trunc'] }
+      - { name: docker_inspect.json, run: ['/bin/sh', '-c', 'PATH=/usr/local/bin:/opt/homebrew/bin:$PATH; ids=$(docker ps -aq 2>/dev/null); if [ -n "$ids" ]; then docker inspect $ids; fi'], timeout_s: 120 }
+      - { name: limactl_list.txt, run: ['/opt/homebrew/bin/limactl|/usr/local/bin/limactl', 'list'] }
+      - { name: colima_list.txt, run: ['/opt/homebrew/bin/colima|/usr/local/bin/colima', 'list'] }

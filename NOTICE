@@ -1,0 +1,23 @@
+irkit
+Copyright 2026 the irkit authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Release packages bundle, unmodified, the following third-party programs,
+each under its own license:
+
+- WinPmem (https://github.com/Velocidex/WinPmem), Apache License 2.0
+- AVML (https://github.com/microsoft/avml), MIT License
+
+The graphical interface is built with Slint (https://slint.dev) under the
+Slint Royalty-free Desktop, Mobile, and Web Applications License.
+
+artifacts/windows/kapefiles.yaml is generated from the target definitions of
+KapeFiles (https://github.com/EricZimmerman/KapeFiles), MIT License,
+Copyright (c) 2023 Eric Zimmerman; the license text is in
+artifacts/windows/KapeFiles-LICENSE.txt. KAPE itself is neither used nor
+bundled.
+
+src/raw/sector_reader.rs is taken from the examples of the `ntfs` crate
+(https://github.com/ColinFinck/ntfs), MIT OR Apache-2.0, Copyright 2021
+Colin Finck.

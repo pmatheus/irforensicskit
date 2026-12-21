@@ -1,0 +1,128 @@
+# Executable inventory. Files are recognised by content (MZ, ELF, Mach-O,
+# #!), not by extension, so renamed payloads are found too. Every hit gets
+# MD5, SHA-1, SHA-256, TLSH and ssdeep in one read. Each scan stays on the
+# file system of its starting folder: other disks and network shares mounted
+# below it are not walked.
+
+artifacts:
+  - id: win.executables.hashes
+    name: Executable inventory (hashes only)
+    category: Executables
+    os: [windows]
+    description: Hash every PE file in system, program and user folders; nothing is copied.
+    details: |
+      Lists every executable (exe, dll, sys, scr, cpl... and any renamed file that
+      starts with MZ) with MD5, SHA-1, SHA-256, TLSH and ssdeep, size and times.
+      Use it to look hashes up in threat intelligence, to diff against a known-good
+      baseline, and to cluster near-identical variants with TLSH/ssdeep.
+      Reads every candidate file once: expect 5-30 minutes and a few hundred MB of
+      reads per GB of executables. Output is a CSV/JSONL of a few MB.
+    scan:
+      roots:
+        - 'C:\Windows\'
+        - 'C:\Program Files\'
+        - 'C:\Program Files (x86)\'
+        - 'C:\ProgramData\'
+        - 'C:\Users\%user%\'
+      kinds: [pe]
+      max_size_mb: 100
+      exclude: ['\WinSxS\', '\Installer\$PatchCache$\', '\SoftwareDistribution\Download\']
+
+  - id: win.executables.user_writable
+    name: Executables in user-writable folders (hash + copy)
+    category: Executables
+    os: [windows]
+    description: Copy and hash every PE and script under ProgramData, Users, Temp and Public; where malware lives.
+    details: |
+      Attackers drop tools where a normal user can write: AppData, Temp, Downloads,
+      ProgramData, Public, Windows\Temp. This copies every executable and script
+      found there (deduplicated by SHA-256) and records MD5, SHA-1, SHA-256, TLSH
+      and ssdeep, so you can analyse the payloads offline.
+      Size depends on the host: typically 200 MB - 3 GB on a workstation.
+    scan:
+      roots:
+        - 'C:\ProgramData\'
+        - 'C:\Users\%user%\'
+        - 'C:\Users\Public\'
+        - 'C:\Windows\Temp\'
+        - 'C:\PerfLogs\'
+      kinds: [pe, script]
+      max_size_mb: 200
+      copy: true
+
+  - id: win.executables.all_copy
+    name: All executables (hash + copy)
+    category: Executables
+    os: [windows]
+    description: Copy and hash every PE in system, program and user folders. Large; use when space is plentiful.
+    details: |
+      Everything from the inventory above, also stored (deduplicated by SHA-256).
+      Gives you every binary for offline YARA scans, diffing and reverse engineering.
+      Expect several GB to tens of GB on servers with many applications.
+    scan:
+      roots:
+        - 'C:\Windows\'
+        - 'C:\Program Files\'
+        - 'C:\Program Files (x86)\'
+        - 'C:\ProgramData\'
+        - 'C:\Users\%user%\'
+      kinds: [pe, script]
+      max_size_mb: 200
+      copy: true
+      exclude: ['\WinSxS\', '\Installer\$PatchCache$\', '\SoftwareDistribution\Download\']
+
+  - id: linux.executables.hashes
+    name: Executable inventory (hashes only)
+    category: Executables
+    os: [linux]
+    description: Hash every ELF and script in system and user folders; nothing is copied.
+    details: |
+      ELF binaries, shared objects and #! scripts with MD5, SHA-1, SHA-256, TLSH
+      and ssdeep. Compare with the package manager's own checksums (dpkg -V,
+      rpm -Va) offline to find replaced system binaries.
+    scan:
+      roots: ['/usr/bin/', '/usr/sbin/', '/usr/lib/', '/usr/local/', '/opt/', '/bin/', '/sbin/', '/home/%user%/', '/root/', '/tmp/', '/var/tmp/', '/dev/shm/']
+      kinds: [elf, script]
+      max_size_mb: 100
+
+  - id: linux.executables.writable_copy
+    name: Executables in writable locations (hash + copy)
+    category: Executables
+    os: [linux]
+    description: Copy and hash every ELF and script under /tmp, /var/tmp, /dev/shm, home folders and /opt.
+    details: |
+      Miners, implants and tunnelling tools usually sit in world-writable or home
+      folders. Stored deduplicated by SHA-256 with all five hashes.
+    scan:
+      roots: ['/tmp/', '/var/tmp/', '/dev/shm/', '/home/%user%/', '/root/', '/opt/', '/usr/local/bin/', '/usr/local/sbin/']
+      kinds: [elf, script]
+      max_size_mb: 200
+      copy: true
+
+  - id: macos.executables.hashes
+    name: Executable inventory (hashes only)
+    category: Executables
+    os: [macos]
+    description: Hash every Mach-O and script in applications, Homebrew and user folders.
+    details: |
+      Mach-O binaries (including universal ones) and #! scripts with MD5, SHA-1,
+      SHA-256, TLSH and ssdeep. The sealed system volume (/System) is skipped.
+    scan:
+      roots: ['/Applications/', '/Library/', '/usr/local/', '/opt/homebrew/', '/Users/%user%/', '/private/tmp/', '/private/var/tmp/']
+      kinds: [macho, script]
+      max_size_mb: 100
+      exclude: ['/Library/Caches/', '/Library/Containers/']
+
+  - id: macos.executables.writable_copy
+    name: Executables in writable locations (hash + copy)
+    category: Executables
+    os: [macos]
+    description: Copy and hash Mach-O and scripts under user folders, /tmp and /Users/Shared.
+    details: |
+      Where droppers and launch-agent payloads usually live. Stored deduplicated by SHA-256.
+    scan:
+      roots: ['/Users/%user%/', '/Users/Shared/', '/private/tmp/', '/private/var/tmp/', '/Library/Application Support/']
+      kinds: [macho, script]
+      max_size_mb: 200
+      copy: true
+      exclude: ['/Library/Caches/', '/Library/Containers/']

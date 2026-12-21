@@ -1,0 +1,48 @@
+# Windows artifacts that KapeFiles does not cover (or not yet).
+
+artifacts:
+  - id: win.persistence_extra
+    name: PowerShell profiles, BITS queue, RDP connection files, PuTTY/OpenSSH client
+    category: Persistence
+    os: [windows]
+    default: true
+    description: Every PowerShell profile script, the BITS job database, saved .rdp files and SSH client known hosts/config.
+    details: |
+      - PowerShell profile.ps1 files run at every PowerShell start: a quiet
+        persistence and credential-capture spot.
+      - The BITS queue (qmgr.db) keeps download/upload jobs, a living-off-the-
+        land persistence and transfer method, after the job finished.
+      - .rdp files and the OpenSSH/PuTTY client files show where the user (or an
+        intruder with their account) connected to next: lateral movement.
+      Under 20 MB.
+    sources:
+      - { path: 'C:\Windows\System32\WindowsPowerShell\v1.0\', mask: '*profile.ps1', label: PowerShell profiles (all users) }
+      - { path: 'C:\Windows\SysWOW64\WindowsPowerShell\v1.0\', mask: '*profile.ps1' }
+      - { path: 'C:\Program Files\PowerShell\7\', mask: '*profile.ps1' }
+      - { path: 'C:\Users\%user%\Documents\WindowsPowerShell\', mask: '*profile.ps1', label: PowerShell profiles (per user) }
+      - { path: 'C:\Users\%user%\Documents\PowerShell\', mask: '*profile.ps1' }
+      - { path: 'C:\Users\%user%\OneDrive*\Documents\WindowsPowerShell\', mask: '*profile.ps1' }
+      - { path: 'C:\ProgramData\Microsoft\Network\Downloader\', label: BITS job queue (qmgr.db / qmgr*.dat) }
+      - { path: 'C:\Users\%user%\Documents\', mask: '*.rdp', label: saved RDP connections }
+      - { path: 'C:\Users\%user%\Desktop\', mask: '*.rdp' }
+      - { path: 'C:\Users\%user%\.ssh\', mask: 'known_hosts*', label: OpenSSH client }
+      - { path: 'C:\Users\%user%\.ssh\', mask: 'config' }
+      - { path: 'C:\ProgramData\ssh\', mask: 'administrators_authorized_keys', label: OpenSSH server admin keys }
+    references:
+      - https://attack.mitre.org/techniques/T1546/013/
+      - https://attack.mitre.org/techniques/T1197/
+
+  - id: win.memory_files
+    name: Pagefile, swapfile and hibernation file
+    category: Memory
+    os: [windows]
+    description: pagefile.sys, swapfile.sys and hiberfil.sys, read raw from the volume. Several GB.
+    details: |
+      Paged-out and hibernated memory: fragments of processes, command lines,
+      URLs and keys that are no longer in RAM. Volatility can read a hiberfil.sys
+      from a recent hibernation as a memory image. Large (often the size of RAM):
+      check the plan.
+    sources:
+      - { path: 'C:\', mask: 'pagefile.sys' }
+      - { path: 'C:\', mask: 'swapfile.sys' }
+      - { path: 'C:\', mask: 'hiberfil.sys' }

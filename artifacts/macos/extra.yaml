@@ -1,0 +1,106 @@
+# macOS artifacts beyond the core set.
+
+artifacts:
+  - id: macos.btm
+    name: Background Task Management database (login items, agents, daemons)
+    category: Persistence
+    os: [macos]
+    default: true
+    description: The database where macOS 13+ records every login item, launch agent and daemon, with the app that added it.
+    details: |
+      Persistence that survives deletion of the plist: the BTM store keeps the
+      registering app, team id and URL of every background item. Parse with
+      `sfltool dumpbtm` on a Mac or with BTM parsers. Under 5 MB.
+    sources:
+      - { path: '/private/var/db/com.apple.backgroundtaskmanagement/', recursive: true }
+      - { path: '/Users/%user%/Library/Application Support/com.apple.backgroundtaskmanagementagent/', mask: 'backgrounditems.btm', label: macOS 12 and older }
+
+  - id: macos.persistence_extra
+    name: More persistence (StartupItems, periodic, emond, shell profiles, sudoers, PAM, auth plugins)
+    category: Persistence
+    os: [macos]
+    default: true
+    description: Legacy StartupItems, periodic scripts, emond rules, cron, shell profiles, sudoers, PAM and authorization plugins, login hooks.
+    details: |
+      Less common Mac persistence and privilege tricks: authorization plugins and
+      PAM modules (credential theft at login), periodic and emond scripts run as
+      root, login/logout hooks, sudoers edits, shell profiles. Under 5 MB.
+    sources:
+      - { path: '/Library/StartupItems/', recursive: true }
+      - { path: '/private/etc/periodic/', recursive: true }
+      - { path: '/private/etc/', mask: 'periodic.conf*' }
+      - { path: '/private/etc/emond.d/', recursive: true }
+      - { path: '/private/var/at/tabs/' }
+      - { path: '/usr/lib/cron/tabs/' }
+      - { path: '/private/etc/', mask: 'sudoers' }
+      - { path: '/private/etc/sudoers.d/' }
+      - { path: '/private/etc/pam.d/' }
+      - { path: '/Library/Security/SecurityAgentPlugins/', recursive: true, mask: 'Info.plist' }
+      - { path: '/Library/Preferences/', mask: 'com.apple.loginwindow.plist' }
+      - { path: '/private/var/root/Library/Preferences/', mask: 'com.apple.loginwindow.plist' }
+      - { path: '/private/etc/', mask: 'zshrc*' }
+      - { path: '/private/etc/', mask: 'zprofile' }
+      - { path: '/private/etc/', mask: 'profile' }
+      - { path: '/private/etc/', mask: 'bashrc' }
+      - { path: '/Users/%user%/', mask: '.zshrc' }
+      - { path: '/Users/%user%/', mask: '.zprofile' }
+      - { path: '/Users/%user%/', mask: '.zshenv' }
+      - { path: '/Users/%user%/', mask: '.bash_profile' }
+      - { path: '/Users/%user%/', mask: '.bashrc' }
+      - { path: '/Library/LaunchAgents/' }
+      - { path: '/Library/LaunchDaemons/' }
+
+  - id: macos.security_state
+    name: XProtect, Gatekeeper and configuration profiles
+    category: Security
+    os: [macos]
+    default: true
+    description: XProtect Behavior Service database, Gatekeeper/notarization decisions database, installed configuration profiles, crash reports.
+    details: |
+      XProtect's behaviour database (macOS 13+, XPdb) records malware-like
+      behaviour Apple's built-in AV saw; the ExecPolicy database records first
+      launches of downloaded apps; configuration profiles can add root CAs, VPNs
+      and proxies; crash reports show injected or broken malware. Under 200 MB.
+    sources:
+      - { path: '/private/var/protected/xprotect/', mask: 'XPdb*', label: XProtect Behavior Service }
+      - { path: '/private/var/db/SystemPolicyConfiguration/', mask: 'ExecPolicy*', label: Gatekeeper first-launch decisions }
+      - { path: '/private/var/db/ConfigurationProfiles/', recursive: true }
+      - { path: '/Library/Logs/DiagnosticReports/', recursive: true }
+      - { path: '/Users/%user%/Library/Logs/DiagnosticReports/', recursive: true }
+
+  - id: macos.accounts_network
+    name: Local accounts, install history and network configuration
+    category: System
+    os: [macos]
+    default: true
+    description: Local user and admin group records, install history and receipts, known Wi-Fi networks and network interfaces, hosts.
+    details: |
+      New admin accounts, software installed and when (InstallHistory.plist,
+      receipts), network services and proxies configured. Wi-Fi passwords live in
+      the keychain and are not collected. Under 20 MB.
+    sources:
+      - { path: '/private/var/db/dslocal/nodes/Default/users/', mask: '*.plist' }
+      - { path: '/private/var/db/dslocal/nodes/Default/groups/', mask: 'admin.plist' }
+      - { path: '/Library/Receipts/', mask: 'InstallHistory.plist' }
+      - { path: '/private/var/db/receipts/', mask: '*.plist' }
+      - { path: '/Library/Preferences/SystemConfiguration/', mask: '*.plist' }
+      - { path: '/private/etc/', mask: 'hosts' }
+      - { path: '/private/etc/', mask: 'resolv.conf' }
+      - { path: '/private/var/root/.ssh/' }
+
+  - id: macos.browsers_more
+    name: More browsers (Edge, Brave, Arc, Firefox) and Safari extras
+    category: Browsers
+    os: [macos]
+    description: History of Edge, Brave, Arc and Firefox, plus Safari downloads, last session and per-site settings.
+    details: |
+      Complements macos.browsers (Safari and Chrome history). Cookies and saved
+      passwords are not collected. Usually under 500 MB.
+    sources:
+      - { path: '/Users/%user%/Library/Application Support/Microsoft Edge/*/', mask: 'History*' }
+      - { path: '/Users/%user%/Library/Application Support/BraveSoftware/Brave-Browser/*/', mask: 'History*' }
+      - { path: '/Users/%user%/Library/Application Support/Arc/User Data/*/', mask: 'History*' }
+      - { path: '/Users/%user%/Library/Application Support/Firefox/Profiles/*/', mask: 'places.sqlite*' }
+      - { path: '/Users/%user%/Library/Safari/', mask: 'LastSession.plist' }
+      - { path: '/Users/%user%/Library/Safari/', mask: 'PerSitePreferences.db*' }
+      - { path: '/Users/%user%/Library/Containers/com.apple.Safari/Data/Library/Safari/', mask: '*.plist' }

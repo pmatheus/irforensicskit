@@ -1,0 +1,23 @@
+[package]
+name = "irkit-gui"
+description = "irkit graphical interface (Slint, software renderer: no GPU needed)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "irkit-gui"
+path = "src/main.rs"
+
+[dependencies]
+irkit-core.workspace = true
+anyhow.workspace = true
+slint.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }

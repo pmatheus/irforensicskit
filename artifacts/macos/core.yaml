@@ -1,0 +1,136 @@
+# macOS artifacts. `%user%` matches every folder under /Users.
+# The terminal that runs irkit needs Full Disk Access (System Settings ->
+# Privacy & Security), or TCC-protected paths are silently unreadable.
+
+artifacts:
+  - id: macos.unified_logs
+    name: Unified logs
+    category: Logs
+    os: [macos]
+    description: tracev3 log store plus uuidtext, needed to read it offline.
+    details: |
+      Process launches, authentication, network, XProtect and Gatekeeper decisions,
+      SSH and screen sharing. Usually days to weeks of history.
+      Parse offline with `log show --archive` (after building a .logarchive) or
+      a tracev3 parser. 500 MB - 3 GB.
+    sources:
+      - { path: '/private/var/db/diagnostics/', recursive: true }
+      - { path: '/private/var/db/uuidtext/', recursive: true }
+
+  - id: macos.legacy_logs
+    name: Legacy text logs
+    category: Logs
+    os: [macos]
+    default: true
+    description: install.log, system.log, wifi.log and ASL.
+    details: |
+      install.log lists every package and update installed, with source. Under 100 MB.
+    sources:
+      - { path: '/private/var/log/', mask: 'install.log*' }
+      - { path: '/private/var/log/', mask: 'system.log*' }
+      - { path: '/private/var/log/', mask: 'wifi.log*' }
+      - { path: '/private/var/log/asl/', recursive: true }
+
+  - id: macos.launch_items
+    name: LaunchAgents and LaunchDaemons
+    category: Persistence
+    os: [macos]
+    default: true
+    description: Third-party and per-user launchd property lists.
+    details: |
+      The main macOS persistence method. Look at ProgramArguments pointing at
+      hidden folders or interpreters. Apple's own items under /System are
+      sealed and not collected. Kilobytes.
+    sources:
+      - { path: '/Library/LaunchAgents/' }
+      - { path: '/Library/LaunchDaemons/' }
+      - { path: '/Users/%user%/Library/LaunchAgents/' }
+
+  - id: macos.shell_history
+    name: Shell history
+    category: Command history
+    os: [macos]
+    default: true
+    description: zsh/bash history and zsh session files of every user.
+    details: |
+      zsh is the default shell since Catalina; per-terminal-session histories
+      live in ~/.zsh_sessions. Kilobytes.
+    sources:
+      - { path: '/Users/%user%/', mask: '.*history' }
+      - { path: '/Users/%user%/.zsh_sessions/' }
+      - { path: '/private/var/root/', mask: '.*history' }
+
+  - id: macos.quarantine
+    name: Quarantine events (downloads)
+    category: File and folder access
+    os: [macos]
+    default: true
+    description: "QuarantineEventsV2 database: files downloaded, with source URL and app."
+    details: |
+      Survives deletion of the downloaded file. Kilobytes to a few MB.
+    sources:
+      - { path: '/Users/%user%/Library/Preferences/', mask: 'com.apple.LaunchServices.QuarantineEventsV2*' }
+
+  - id: macos.tcc
+    name: TCC privacy databases
+    category: Configuration
+    os: [macos]
+    default: true
+    description: Which apps were granted camera, microphone, screen recording, Full Disk Access.
+    details: |
+      A remote-access tool granted Screen Recording or Accessibility shows here
+      with the time it was granted. Kilobytes.
+    sources:
+      - { path: '/Library/Application Support/com.apple.TCC/', mask: 'TCC.db*' }
+      - { path: '/Users/%user%/Library/Application Support/com.apple.TCC/', mask: 'TCC.db*' }
+
+  - id: macos.knowledgec
+    name: KnowledgeC / Biome usage
+    category: Execution
+    os: [macos]
+    description: App usage, focus and device state history.
+    details: |
+      Which app was in the foreground and when, about four weeks. Newer macOS
+      versions move much of this to Biome (SEGB files). 10-300 MB.
+    sources:
+      - { path: '/private/var/db/CoreDuet/Knowledge/' }
+      - { path: '/Users/%user%/Library/Application Support/Knowledge/' }
+      - { path: '/private/var/db/biome/', recursive: true }
+
+  - id: macos.fsevents
+    name: FSEvents
+    category: File and folder access
+    os: [macos]
+    description: File system change journal of the boot volume.
+    details: |
+      Records creations, renames and deletions with paths, weeks back. Requires
+      root. 10-500 MB.
+    sources:
+      - { path: '/System/Volumes/Data/.fseventsd/' }
+
+  - id: macos.browsers
+    name: Browser history (Safari, Chrome)
+    category: Browsers
+    os: [macos]
+    default: true
+    description: Safari History.db and Chrome History of every user.
+    details: |
+      Safari needs Full Disk Access. 10-500 MB.
+    sources:
+      - { path: '/Users/%user%/Library/Safari/', mask: 'History.db*' }
+      - { path: '/Users/%user%/Library/Safari/', mask: 'Downloads.plist' }
+      - { path: '/Users/%user%/Library/Application Support/Google/Chrome/*/', mask: 'History*' }
+
+  - id: macos.ssh
+    name: SSH keys and configuration
+    category: Persistence
+    os: [macos]
+    default: true
+    description: authorized_keys, known_hosts, config; sshd_config.
+    details: |
+      Private keys are NOT collected.
+    sources:
+      - { path: '/Users/%user%/.ssh/', mask: 'authorized_keys*' }
+      - { path: '/Users/%user%/.ssh/', mask: 'known_hosts*' }
+      - { path: '/Users/%user%/.ssh/', mask: 'config' }
+      - { path: '/etc/ssh/', mask: 'sshd_config*' }

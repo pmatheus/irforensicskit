@@ -1,0 +1,26 @@
+artifacts:
+  - id: live.system_info
+    name: System information
+    category: Live state
+    os: [windows, linux, macos]
+    default: true
+    description: Host name, OS build, kernel, RAM, boot time and uptime, captured first.
+    details: |
+      Read through native APIs, not by running the host's own tools.
+      Anchors the timeline: boot time tells which processes and logons belong to
+      the current session. Takes under a second and a few kilobytes.
+    live: system_info
+
+  - id: live.processes
+    name: Running processes
+    category: Live state
+    os: [windows, linux, macos]
+    default: true
+    description: Every process with parent, executable path, command line, working folder, owner and start time.
+    details: |
+      Lost at power-off. Look for odd parent/child pairs (Office spawning a shell),
+      binaries running from Temp/AppData//tmp, encoded command lines and
+      processes started right after a suspicious logon.
+      Read through the OS process APIs, so a replaced `tasklist` or `ps` does not
+      hide anything. A few hundred kilobytes.
+    live: processes

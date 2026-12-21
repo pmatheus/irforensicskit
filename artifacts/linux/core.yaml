@@ -1,0 +1,178 @@
+# Linux artifacts. `%user%` matches every folder under /home.
+
+artifacts:
+  - id: linux.auth
+    name: Authentication logs and logon records
+    category: Logs
+    os: [linux]
+    default: true
+    description: auth.log / secure, wtmp, btmp, lastlog.
+    details: |
+      SSH logons (accepted and failed, with source IP), sudo and su use, account
+      changes. wtmp/btmp are binary records of logins and failed logins
+      (read with `last -f` / `lastb -f`). Rotated files are included. Under 200 MB.
+    sources:
+      - { path: '/var/log/', mask: 'auth.log*' }
+      - { path: '/var/log/', mask: 'secure*' }
+      - { path: '/var/log/', mask: 'wtmp*' }
+      - { path: '/var/log/', mask: 'btmp*' }
+      - { path: '/var/log/', mask: 'lastlog' }
+
+  - id: linux.syslog
+    name: System logs
+    category: Logs
+    os: [linux]
+    default: true
+    description: syslog / messages / kern.log and rotated copies.
+    details: |
+      Service starts and crashes, kernel messages (module loads, OOM, USB devices),
+      cron runs. Under 500 MB on most hosts.
+    sources:
+      - { path: '/var/log/', mask: 'syslog*' }
+      - { path: '/var/log/', mask: 'messages*' }
+      - { path: '/var/log/', mask: 'kern.log*' }
+      - { path: '/var/log/', mask: 'cron*' }
+
+  - id: linux.journal
+    name: systemd journal
+    category: Logs
+    os: [linux]
+    default: true
+    description: Persistent journal files (read with `journalctl --directory`).
+    details: |
+      On distributions without rsyslog this is the only log. Binary, indexed,
+      includes service stdout/stderr. Can reach several GB; check the plan.
+    sources:
+      - { path: '/var/log/journal/', recursive: true }
+
+  - id: linux.accounts
+    name: Accounts and sudo rules
+    category: Configuration
+    os: [linux]
+    default: true
+    description: passwd, shadow, group, gshadow, sudoers and sudoers.d.
+    details: |
+      New UID 0 accounts, shells on service accounts, password hashes changed,
+      NOPASSWD sudo rules. shadow holds password hashes: handle the output as
+      sensitive. Kilobytes.
+    sources:
+      - { path: '/etc/', mask: 'passwd*' }
+      - { path: '/etc/', mask: 'shadow*' }
+      - { path: '/etc/', mask: 'group*' }
+      - { path: '/etc/', mask: 'gshadow*' }
+      - { path: '/etc/', mask: 'sudoers' }
+      - { path: '/etc/sudoers.d/' }
+
+  - id: linux.shell_history
+    name: Shell history
+    category: Command history
+    os: [linux]
+    default: true
+    description: bash, zsh, fish and Python/MySQL histories of every user and root.
+    details: |
+      Commands typed interactively. Timestamps only if HISTTIMEFORMAT or zsh
+      extended history was on. An empty or symlinked-to-/dev/null history is
+      itself a finding. Kilobytes.
+    sources:
+      - { path: '/home/%user%/', mask: '.*history' }
+      - { path: '/root/', mask: '.*history' }
+      - { path: '/home/%user%/.local/share/fish/', mask: 'fish_history' }
+
+  - id: linux.ssh
+    name: SSH keys and configuration
+    category: Persistence
+    os: [linux]
+    default: true
+    description: authorized_keys, known_hosts and config of every user; sshd_config.
+    details: |
+      An added authorized_keys entry is classic persistence. known_hosts shows
+      where users connected to (lateral movement). Private keys are NOT collected.
+    sources:
+      - { path: '/home/%user%/.ssh/', mask: 'authorized_keys*' }
+      - { path: '/home/%user%/.ssh/', mask: 'known_hosts*' }
+      - { path: '/home/%user%/.ssh/', mask: 'config' }
+      - { path: '/root/.ssh/', mask: 'authorized_keys*' }
+      - { path: '/root/.ssh/', mask: 'known_hosts*' }
+      - { path: '/etc/ssh/', mask: 'sshd_config*' }
+      - { path: '/etc/ssh/sshd_config.d/' }
+
+  - id: linux.cron
+    name: Cron and at jobs
+    category: Persistence
+    os: [linux]
+    default: true
+    description: crontab, cron.d, cron.daily/hourly/weekly/monthly and user spools.
+    details: |
+      Scheduled persistence (reverse shells, miners). Kilobytes.
+    sources:
+      - { path: '/etc/', mask: 'crontab' }
+      - { path: '/etc/cron.d/' }
+      - { path: '/etc/cron.hourly/' }
+      - { path: '/etc/cron.daily/' }
+      - { path: '/etc/cron.weekly/' }
+      - { path: '/etc/cron.monthly/' }
+      - { path: '/var/spool/cron/', recursive: true }
+      - { path: '/var/spool/at/', recursive: true }
+
+  - id: linux.systemd_units
+    name: systemd units and timers
+    category: Persistence
+    os: [linux]
+    default: true
+    description: Admin-installed units in /etc/systemd and per-user units.
+    details: |
+      Services and timers added by an intruder usually land in /etc/systemd/system
+      or ~/.config/systemd/user. Kilobytes.
+    sources:
+      - { path: '/etc/systemd/system/', recursive: true }
+      - { path: '/home/%user%/.config/systemd/user/', recursive: true }
+      - { path: '/root/.config/systemd/user/', recursive: true }
+
+  - id: linux.startup_misc
+    name: Other startup hooks
+    category: Persistence
+    os: [linux]
+    default: true
+    description: ld.so.preload, rc.local, profile.d, user shell rc files.
+    details: |
+      /etc/ld.so.preload is how most userland rootkits load. Shell rc files
+      (.bashrc, .profile) run code at every login. Kilobytes.
+    sources:
+      - { path: '/etc/', mask: 'ld.so.preload' }
+      - { path: '/etc/', mask: 'rc.local' }
+      - { path: '/etc/profile.d/' }
+      - { path: '/etc/', mask: 'profile' }
+      - { path: '/etc/', mask: 'bash.bashrc' }
+      - { path: '/home/%user%/', mask: '.bashrc' }
+      - { path: '/home/%user%/', mask: '.profile' }
+      - { path: '/home/%user%/', mask: '.zshrc' }
+      - { path: '/root/', mask: '.bashrc' }
+      - { path: '/root/', mask: '.profile' }
+
+  - id: linux.packages
+    name: Package manager logs
+    category: Logs
+    os: [linux]
+    description: dpkg, apt, yum, dnf, pacman and zypper history.
+    details: |
+      What was installed or removed and when: compilers, netcat, tunneling tools.
+      Under 50 MB.
+    sources:
+      - { path: '/var/log/', mask: 'dpkg.log*' }
+      - { path: '/var/log/apt/' }
+      - { path: '/var/log/', mask: 'yum.log*' }
+      - { path: '/var/log/', mask: 'dnf*.log*' }
+      - { path: '/var/log/', mask: 'pacman.log*' }
+      - { path: '/var/log/zypp/', mask: 'history*' }
+
+  - id: linux.web_logs
+    name: Web server logs
+    category: Server logs
+    os: [linux]
+    description: Apache and nginx access and error logs.
+    details: |
+      Web shell access and exploitation. Can be very large; check the plan first.
+    sources:
+      - { path: '/var/log/apache2/', recursive: true }
+      - { path: '/var/log/httpd/', recursive: true }
+      - { path: '/var/log/nginx/', recursive: true }

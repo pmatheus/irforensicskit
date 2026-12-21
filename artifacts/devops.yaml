@@ -1,0 +1,345 @@
+# DevOps, infrastructure-as-code, containers, CI and cloud agents.
+#
+# Why: attackers who land on an engineer's machine or a build/ops server hide
+# where nobody audits: a `credential_process` or `!alias` in the AWS CLI config,
+# an `exec:` plugin in a kubeconfig, a Docker credential helper or CLI plugin, a
+# Terraform provider mirror or `dev_overrides`, a k3s auto-deploy manifest, a
+# Jenkins init script, a cloud-init user-data script, an Ansible callback
+# plugin, a Salt state pushed to the whole fleet. These files run code every
+# time a developer uses the tool, and they are rarely looked at until something
+# breaks. The cloud CLIs also keep their own command logs (gcloud, az), which
+# show what was done with the stolen identity.
+#
+# Pure secret stores (AWS credentials, token caches, private keys) are in
+# dev.credential_files (Full preset). Some files here can still hold tokens
+# (kubeconfig, Docker config, runner configs): store the evidence encrypted.
+
+artifacts:
+  - id: devops.tool_config
+    name: Cloud CLI, Kubernetes, Docker, Terraform, Helm and Git config (code-execution hooks)
+    category: DevOps and cloud
+    os: [windows, linux, macos]
+    default: true
+    description: AWS CLI config and aliases, gcloud and az config and command logs, kubeconfig, Docker client config and CLI plugins, Terraform CLI config, Helm/krew plugins, Git config, direnv allow list.
+    details: |
+      Every file here can make a routine command run something else:
+      - ~/.aws/config `credential_process` and ~/.aws/cli/alias `!` aliases run
+        shell commands each time the AWS CLI is used;
+      - kubeconfig `exec:` users run a program for every kubectl call (and the
+        file names the clusters and identities the user can reach);
+      - Docker `credsStore`/`credHelpers` and ~/.docker/cli-plugins run
+        binaries on every pull/push or `docker <plugin>`; `proxies` can
+        redirect traffic;
+      - .terraformrc `provider_installation`/`dev_overrides` swap providers
+        for attacker builds;
+      - Helm and krew plugins are executables run by name;
+      - Git `core.hooksPath`, `credential.helper` and `!` aliases run code on
+        commit, fetch or a typo'd command;
+      - direnv's allow list shows which `.envrc` files run on `cd`.
+      The gcloud logs (~/.config/gcloud/logs) and az command logs
+      (~/.azure/commands) record each cloud command with its arguments: what
+      was done with a stolen identity. Under 50 MB. May contain tokens.
+    sources:
+      # AWS CLI
+      - { path: 'C:\Users\%user%\.aws\', mask: 'config', label: AWS CLI config (credential_process, sso) }
+      - { path: 'C:\Users\%user%\.aws\cli\', mask: 'alias', label: AWS CLI aliases }
+      - { path: '/home/%user%/.aws/', mask: 'config' }
+      - { path: '/home/%user%/.aws/cli/', mask: 'alias' }
+      - { path: '/root/.aws/', mask: 'config' }
+      - { path: '/root/.aws/cli/', mask: 'alias' }
+      - { path: '/Users/%user%/.aws/', mask: 'config' }
+      - { path: '/Users/%user%/.aws/cli/', mask: 'alias' }
+      # Google Cloud SDK
+      - { path: 'C:\Users\%user%\AppData\Roaming\gcloud\configurations\', label: gcloud configurations }
+      - { path: 'C:\Users\%user%\AppData\Roaming\gcloud\', mask: 'active_config' }
+      - { path: 'C:\Users\%user%\AppData\Roaming\gcloud\logs\', recursive: true, label: gcloud command logs }
+      - { path: '/home/%user%/.config/gcloud/configurations/' }
+      - { path: '/home/%user%/.config/gcloud/', mask: 'active_config' }
+      - { path: '/home/%user%/.config/gcloud/logs/', recursive: true }
+      - { path: '/root/.config/gcloud/logs/', recursive: true }
+      - { path: '/Users/%user%/.config/gcloud/configurations/' }
+      - { path: '/Users/%user%/.config/gcloud/', mask: 'active_config' }
+      - { path: '/Users/%user%/.config/gcloud/logs/', recursive: true }
+      # Azure CLI
+      - { path: 'C:\Users\%user%\.azure\', mask: 'config', label: Azure CLI config }
+      - { path: 'C:\Users\%user%\.azure\', mask: 'azureProfile.json', label: Azure subscriptions and accounts }
+      - { path: 'C:\Users\%user%\.azure\commands\', label: az command logs }
+      - { path: 'C:\Users\%user%\.azure\logs\' }
+      - { path: '/home/%user%/.azure/', mask: 'config' }
+      - { path: '/home/%user%/.azure/', mask: 'azureProfile.json' }
+      - { path: '/home/%user%/.azure/commands/' }
+      - { path: '/home/%user%/.azure/logs/' }
+      - { path: '/root/.azure/commands/' }
+      - { path: '/Users/%user%/.azure/', mask: 'config' }
+      - { path: '/Users/%user%/.azure/', mask: 'azureProfile.json' }
+      - { path: '/Users/%user%/.azure/commands/' }
+      # Oracle Cloud, DigitalOcean, Hetzner, Fly
+      - { path: '/home/%user%/.oci/', mask: 'config' }
+      - { path: '/Users/%user%/.oci/', mask: 'config' }
+      - { path: 'C:\Users\%user%\.oci\', mask: 'config' }
+      # Kubernetes clients
+      - { path: 'C:\Users\%user%\.kube\', mask: 'config', label: kubeconfig (clusters, users, exec plugins) }
+      - { path: '/home/%user%/.kube/', mask: 'config' }
+      - { path: '/root/.kube/', mask: 'config' }
+      - { path: '/Users/%user%/.kube/', mask: 'config' }
+      - { path: '/home/%user%/.kube/', mask: 'kubectx' }
+      - { path: '/home/%user%/.krew/receipts/', label: krew plugins installed }
+      - { path: '/Users/%user%/.krew/receipts/' }
+      - { path: 'C:\Users\%user%\.krew\receipts\' }
+      - { path: '/home/%user%/.config/helm/', mask: 'repositories.yaml', label: Helm repositories }
+      - { path: '/home/%user%/.local/share/helm/plugins/*/', mask: 'plugin.yaml', label: Helm plugins }
+      - { path: '/root/.config/helm/', mask: 'repositories.yaml' }
+      - { path: '/Users/%user%/Library/Preferences/helm/', mask: 'repositories.yaml' }
+      - { path: '/Users/%user%/Library/helm/plugins/*/', mask: 'plugin.yaml' }
+      - { path: 'C:\Users\%user%\AppData\Roaming\helm\', mask: 'repositories.yaml' }
+      - { path: 'C:\Users\%user%\AppData\Roaming\helm\plugins\*\', mask: 'plugin.yaml' }
+      # Docker client
+      - { path: 'C:\Users\%user%\.docker\', mask: 'config.json', label: Docker client config (credHelpers, proxies) }
+      - { path: 'C:\Users\%user%\.docker\', mask: 'daemon.json' }
+      - { path: 'C:\Users\%user%\.docker\cli-plugins\', label: Docker CLI plugins (executables) }
+      - { path: 'C:\Users\%user%\.docker\contexts\meta\', recursive: true, label: Docker contexts (remote engines) }
+      - { path: '/home/%user%/.docker/', mask: 'config.json' }
+      - { path: '/home/%user%/.docker/cli-plugins/' }
+      - { path: '/home/%user%/.docker/contexts/meta/', recursive: true }
+      - { path: '/root/.docker/', mask: 'config.json' }
+      - { path: '/root/.docker/cli-plugins/' }
+      - { path: '/usr/local/lib/docker/cli-plugins/' }
+      - { path: '/usr/libexec/docker/cli-plugins/' }
+      - { path: '/Users/%user%/.docker/', mask: 'config.json' }
+      - { path: '/Users/%user%/.docker/', mask: 'daemon.json' }
+      - { path: '/Users/%user%/.docker/cli-plugins/' }
+      - { path: '/Users/%user%/.docker/contexts/meta/', recursive: true }
+      # Terraform / OpenTofu / Pulumi
+      - { path: 'C:\Users\%user%\AppData\Roaming\', mask: 'terraform.rc', label: Terraform CLI config (provider_installation, dev_overrides) }
+      - { path: 'C:\Users\%user%\AppData\Roaming\', mask: 'tofu.rc' }
+      - { path: '/home/%user%/', mask: '.terraformrc' }
+      - { path: '/home/%user%/', mask: '.tofurc' }
+      - { path: '/root/', mask: '.terraformrc' }
+      - { path: '/Users/%user%/', mask: '.terraformrc' }
+      - { path: '/Users/%user%/', mask: '.tofurc' }
+      - { path: '/home/%user%/.pulumi/workspaces/' }
+      - { path: '/Users/%user%/.pulumi/workspaces/' }
+      # Git (hooksPath, credential helpers, ! aliases, url rewrites)
+      - { path: 'C:\Users\%user%\', mask: '.gitconfig', label: Git config (hooksPath, credential.helper, aliases) }
+      - { path: 'C:\Users\%user%\.config\git\', mask: 'config' }
+      - { path: 'C:\Program Files\Git\etc\', mask: 'gitconfig' }
+      - { path: '/home/%user%/', mask: '.gitconfig' }
+      - { path: '/home/%user%/.config/git/', mask: 'config' }
+      - { path: '/root/', mask: '.gitconfig' }
+      - { path: '/etc/', mask: 'gitconfig' }
+      - { path: '/Users/%user%/', mask: '.gitconfig' }
+      - { path: '/Users/%user%/.config/git/', mask: 'config' }
+      # direnv: .envrc files allowed to run on cd
+      - { path: '/home/%user%/.local/share/direnv/allow/', label: direnv allowed .envrc files }
+      - { path: '/Users/%user%/.local/share/direnv/allow/' }
+    references:
+      - https://docs.aws.amazon.com/cli/v1/userguide/cli-configure-sourcing-external.html
+      - https://kubernetes.io/docs/reference/access-authn-authz/authentication/#client-go-credential-plugins
+      - https://developer.hashicorp.com/terraform/cli/config/config-file#provider-installation
+      - https://attack.mitre.org/techniques/T1546/
+
+  - id: devops.local_container_platforms
+    name: Docker Desktop, Rancher Desktop, Podman, Lima, Colima, WSL
+    category: DevOps and cloud
+    os: [windows, linux, macos]
+    default: true
+    description: Settings and logs of desktop container platforms and the VMs behind them (Lima provision scripts, WSL config), Podman containers.
+    details: |
+      Desktop container platforms run a Linux VM the host EDR does not see. Lima
+      and Colima `provision:` scripts run as root in that VM at every start;
+      Rancher Desktop and Docker Desktop settings show exposed ports, mounted
+      host folders and registries; .wslconfig and wsl.conf show WSL changes.
+      A container started there with the host home mounted is a quiet
+      foothold. Podman's per-container config.json shows image, command and
+      mounts. Under 50 MB.
+    sources:
+      - { path: 'C:\Users\%user%\AppData\Roaming\Docker\', mask: '*.json', label: Docker Desktop settings }
+      - { path: 'C:\Users\%user%\AppData\Local\Docker\log\', recursive: true, label: Docker Desktop logs }
+      - { path: 'C:\Users\%user%\AppData\Roaming\rancher-desktop\', mask: '*.json', label: Rancher Desktop settings }
+      - { path: 'C:\Users\%user%\AppData\Local\rancher-desktop\logs\', recursive: true }
+      - { path: 'C:\Users\%user%\', mask: '.wslconfig', label: WSL configuration }
+      - { path: 'C:\Users\%user%\AppData\Local\Packages\*\LocalState\', mask: 'wsl.conf' }
+      - { path: '/Users/%user%/Library/Group Containers/group.com.docker/', mask: '*.json', label: Docker Desktop settings }
+      - { path: '/Users/%user%/Library/Containers/com.docker.docker/Data/log/', recursive: true, label: Docker Desktop logs }
+      - { path: '/Users/%user%/Library/Application Support/rancher-desktop/', mask: '*.json' }
+      - { path: '/Users/%user%/Library/Logs/rancher-desktop/', recursive: true }
+      - { path: '/Users/%user%/.lima/*/', mask: 'lima.yaml', label: Lima VM definitions (provision scripts) }
+      - { path: '/Users/%user%/.lima/*/', mask: '*.log' }
+      - { path: '/Users/%user%/.colima/*/', mask: 'colima.yaml', label: Colima }
+      - { path: '/home/%user%/.lima/*/', mask: 'lima.yaml' }
+      - { path: '/home/%user%/.config/rancher-desktop/', mask: '*.json' }
+      - { path: '/home/%user%/.local/share/rancher-desktop/logs/', recursive: true }
+      - { path: '/etc/containers/', mask: '*.conf', label: Podman/CRI-O registries and policy }
+      - { path: '/etc/containers/', mask: 'policy.json' }
+      - { path: '/etc/containers/registries.conf.d/' }
+      - { path: '/home/%user%/.config/containers/', recursive: true }
+      - { path: '/var/lib/containers/storage/overlay-containers/*/userdata/', mask: 'config.json', label: Podman containers (root) }
+      - { path: '/home/%user%/.local/share/containers/storage/overlay-containers/*/userdata/', mask: 'config.json', label: Podman containers (rootless) }
+      - { path: '/etc/systemd/system/docker.service.d/', label: Docker daemon overrides }
+      - { path: '/etc/systemd/system/containerd.service.d/' }
+      - { path: '/etc/', mask: 'wsl.conf' }
+
+  - id: devops.kubernetes_nodes
+    name: Kubernetes, k3s, RKE2 and Rancher on nodes
+    category: DevOps and cloud
+    os: [linux]
+    default: true
+    description: Static pod and auto-deploy manifests, API server audit logs and policy, kubelet and k3s/RKE2 config, private registry config, Rancher agent state.
+    details: |
+      On a node, manifests dropped in /etc/kubernetes/manifests (static pods) or
+      /var/lib/rancher/{k3s,rke2}/server/manifests (auto-deploy) are applied
+      by the node itself and come back if deleted from the API: cluster-level
+      persistence. registries.yaml can redirect image pulls to an attacker
+      mirror. The API server audit log is the cluster's command history
+      (who exec'd into which pod, which secrets were read). Rancher's
+      cattle-system agent state ties the node to its management server.
+      Audit logs can be large: check the plan.
+    sources:
+      - { path: '/etc/kubernetes/', recursive: true, label: kubeadm config, static pods, admission and audit policy }
+      - { path: '/var/lib/kubelet/', mask: 'config.yaml' }
+      - { path: '/var/lib/kubelet/', mask: 'kubeadm-flags.env' }
+      - { path: '/var/log/kubernetes/', recursive: true, label: API server audit logs }
+      - { path: '/var/log/kube-apiserver/', recursive: true }
+      - { path: '/etc/rancher/', recursive: true, label: k3s/RKE2 config and registries.yaml }
+      - { path: '/var/lib/rancher/k3s/server/manifests/', recursive: true, label: k3s auto-deploy manifests }
+      - { path: '/var/lib/rancher/rke2/server/manifests/', recursive: true, label: RKE2 auto-deploy manifests }
+      - { path: '/var/lib/rancher/k3s/agent/etc/containerd/', mask: 'config.toml*' }
+      - { path: '/var/lib/rancher/rke2/agent/etc/containerd/', mask: 'config.toml*' }
+      - { path: '/var/lib/rancher/k3s/server/logs/', recursive: true }
+      - { path: '/var/lib/rancher/rke2/server/logs/', recursive: true }
+      - { path: '/var/lib/rancher/rke2/agent/logs/', recursive: true }
+      - { path: '/var/lib/rancher/', mask: '*.yaml' }
+      - { path: '/var/lib/cattle/', recursive: true, mask: '*.json', label: Rancher agent state }
+      - { path: '/etc/cni/net.d/' }
+    references:
+      - https://docs.k3s.io/installation/packaged-components
+      - https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+
+  - id: devops.config_management
+    name: Ansible, Salt, Puppet, Chef and cloud-init
+    category: DevOps and cloud
+    os: [linux, macos]
+    default: true
+    description: Ansible config, inventory, plugins and logs; Salt master/minion config and states; Puppet and Chef config; cloud-init user-data and logs.
+    details: |
+      Configuration management pushes code to every machine it manages: one
+      changed Salt state, Puppet manifest or Ansible role reaches the whole
+      fleet, and an Ansible callback or connection plugin runs on the control
+      node at every playbook. cloud-init user-data and vendor-data run as root
+      at first boot (and on every boot with some modules); its logs show what
+      ran. Ansible vault password files are not collected. Under 200 MB on a
+      master; larger with big state trees (check the plan).
+    sources:
+      - { path: '/etc/ansible/', recursive: true, label: Ansible system config, inventory, roles }
+      - { path: '/home/%user%/', mask: '.ansible.cfg' }
+      - { path: '/home/%user%/.ansible/plugins/', recursive: true, label: Ansible user plugins }
+      - { path: '/home/%user%/.ansible/collections/ansible_collections/*/*/', mask: 'MANIFEST.json', label: Ansible collections installed }
+      - { path: '/home/%user%/.ansible/roles/*/meta/', mask: 'main.yml' }
+      - { path: '/var/log/', mask: 'ansible*.log' }
+      - { path: '/home/%user%/', mask: 'ansible.log' }
+      - { path: '/Users/%user%/', mask: '.ansible.cfg' }
+      - { path: '/Users/%user%/.ansible/plugins/', recursive: true }
+      - { path: '/etc/salt/', recursive: true, label: Salt master/minion config }
+      - { path: '/srv/salt/', recursive: true, label: Salt states }
+      - { path: '/srv/reactor/', recursive: true }
+      - { path: '/var/log/salt/', recursive: true }
+      - { path: '/var/cache/salt/minion/', mask: 'schedule*' }
+      - { path: '/etc/puppetlabs/', recursive: true, mask: '*.conf', label: Puppet config }
+      - { path: '/etc/puppetlabs/code/', recursive: true, label: Puppet code }
+      - { path: '/var/log/puppetlabs/', recursive: true }
+      - { path: '/etc/chef/', recursive: true, mask: '*.rb', label: Chef config }
+      - { path: '/var/log/chef/', recursive: true }
+      - { path: '/var/lib/cloud/instance/', mask: 'user-data.txt*', label: cloud-init user-data (runs as root) }
+      - { path: '/var/lib/cloud/instance/', mask: 'vendor-data.txt*' }
+      - { path: '/var/lib/cloud/instance/scripts/', recursive: true }
+      - { path: '/var/lib/cloud/scripts/', recursive: true, label: cloud-init per-boot/per-instance scripts }
+      - { path: '/etc/cloud/', recursive: true }
+      - { path: '/var/log/', mask: 'cloud-init*.log' }
+    references:
+      - https://docs.ansible.com/ansible/latest/plugins/callback.html
+      - https://cloudinit.readthedocs.io/en/latest/reference/modules.html
+
+  - id: devops.ci_runners
+    name: CI/CD runners and servers (GitHub Actions, GitLab, Jenkins, Azure DevOps, TeamCity)
+    category: DevOps and cloud
+    os: [windows, linux, macos]
+    default: true
+    description: Self-hosted runner/agent configs and diagnostic logs (each job they ran), Jenkins global and job configs, init scripts, users and logs.
+    details: |
+      Build servers hold deploy keys and cloud roles, and every job they run is
+      code from someone else. Runner diagnostic logs (_diag) list each job,
+      repository and workflow; a runner registered by an attacker to a
+      repository or organisation is a persistent remote shell. Jenkins
+      init.groovy.d scripts run at every start, and a job's config.xml holds
+      its shell steps: compare with what the team expects. Runner credential
+      files can hold tokens: keep the evidence encrypted. Usually under 200 MB.
+    sources:
+      - { path: '/home/%user%/actions-runner*/', mask: '.runner', label: GitHub Actions runner registration }
+      - { path: '/home/%user%/actions-runner*/_diag/', recursive: true, label: GitHub Actions runner job logs }
+      - { path: '/opt/actions-runner*/', mask: '.runner' }
+      - { path: '/opt/actions-runner*/_diag/', recursive: true }
+      - { path: '/Users/%user%/actions-runner*/', mask: '.runner' }
+      - { path: '/Users/%user%/actions-runner*/_diag/', recursive: true }
+      - { path: 'C:\actions-runner*\', mask: '.runner' }
+      - { path: 'C:\actions-runner*\_diag\', recursive: true }
+      - { path: '/home/%user%/myagent/', mask: '.agent', label: Azure DevOps agent }
+      - { path: '/home/%user%/myagent/_diag/', recursive: true }
+      - { path: 'C:\agent\', mask: '.agent' }
+      - { path: 'C:\agent\_diag\', recursive: true }
+      - { path: '/etc/gitlab-runner/', mask: 'config.toml', label: GitLab runner }
+      - { path: '/home/%user%/.gitlab-runner/', mask: 'config.toml' }
+      - { path: 'C:\GitLab-Runner\', mask: 'config.toml' }
+      - { path: 'C:\GitLab-Runner\', mask: '*.log' }
+      - { path: '/var/lib/jenkins/', mask: '*.xml', label: Jenkins global config }
+      - { path: '/var/lib/jenkins/init.groovy.d/', recursive: true, label: Jenkins init scripts (run at start) }
+      - { path: '/var/lib/jenkins/jobs/*/', mask: 'config.xml', label: Jenkins job definitions }
+      - { path: '/var/lib/jenkins/users/*/', mask: 'config.xml' }
+      - { path: '/var/lib/jenkins/plugins/', mask: '*.jpi', label: Jenkins plugins (names and dates) }
+      - { path: '/var/lib/jenkins/plugins/', mask: '*.hpi' }
+      - { path: '/var/log/jenkins/', recursive: true }
+      - { path: 'C:\ProgramData\Jenkins\.jenkins\', mask: '*.xml' }
+      - { path: 'C:\ProgramData\Jenkins\.jenkins\init.groovy.d\', recursive: true }
+      - { path: 'C:\ProgramData\Jenkins\.jenkins\jobs\*\', mask: 'config.xml' }
+      - { path: '/opt/TeamCity/logs/', recursive: true, label: TeamCity }
+      - { path: '/opt/buildAgent/logs/', recursive: true }
+      - { path: '/opt/buildAgent/conf/', mask: 'buildAgent.properties' }
+    references:
+      - https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/monitoring-and-troubleshooting-self-hosted-runners
+      - https://www.jenkins.io/doc/book/managing/groovy-hook-scripts/
+
+  - id: cloud.guest_agents
+    name: Cloud guest agents (AWS SSM and EC2Launch, Azure VM agent and Run Command, Google guest agent)
+    category: DevOps and cloud
+    os: [windows, linux]
+    default: true
+    description: Logs and downloaded scripts of the agents that let the cloud console run commands inside the VM.
+    details: |
+      AWS Systems Manager (Run Command, Session Manager), Azure Run Command and
+      Custom Script Extension, and Google's guest agent let anyone with the
+      right cloud role run commands as SYSTEM/root without touching the
+      network perimeter, a favourite after a cloud identity is stolen. Their
+      logs and the scripts they downloaded show what was run, when and under
+      which request id (to match with CloudTrail or the Azure activity log).
+      Under 100 MB.
+    sources:
+      - { path: 'C:\ProgramData\Amazon\SSM\Logs\', recursive: true, label: AWS SSM agent logs }
+      - { path: 'C:\ProgramData\Amazon\SSM\InstanceData\*\document\orchestration\', recursive: true, label: SSM commands run (scripts and output) }
+      - { path: 'C:\ProgramData\Amazon\EC2Launch\log\', recursive: true }
+      - { path: 'C:\ProgramData\Amazon\EC2-Windows\Launch\Log\', recursive: true }
+      - { path: '/var/log/amazon/ssm/', recursive: true }
+      - { path: '/var/lib/amazon/ssm/*/document/orchestration/', recursive: true }
+      - { path: 'C:\WindowsAzure\Logs\', recursive: true, label: Azure VM agent and extension logs }
+      - { path: 'C:\Packages\Plugins\Microsoft.CPlat.Core.RunCommandWindows\', recursive: true, label: Azure Run Command scripts }
+      - { path: 'C:\Packages\Plugins\Microsoft.Compute.CustomScriptExtension\', recursive: true, label: Azure Custom Script Extension }
+      - { path: '/var/log/', mask: 'waagent.log*' }
+      - { path: '/var/log/azure/', recursive: true }
+      - { path: '/var/lib/waagent/', mask: '*.xml' }
+      - { path: '/var/lib/waagent/run-command/download/', recursive: true }
+      - { path: '/var/lib/waagent/custom-script/download/', recursive: true }
+      - { path: '/var/lib/waagent/Microsoft.CPlat.Core.RunCommandLinux-*/', recursive: true, mask: '*.json' }
+      - { path: 'C:\Program Files\Google\Compute Engine\', mask: '*.log' }
+      - { path: '/etc/default/', mask: 'instance_configs.cfg' }
+      - { path: '/etc/google_instance_id' }
+    references:
+      - https://docs.aws.amazon.com/systems-manager/latest/userguide/monitoring-ssm-agent.html
+      - https://learn.microsoft.com/en-us/azure/virtual-machines/windows/run-command

@@ -1,0 +1,238 @@
+# Windows artifacts. Paths follow the KAPE convention: `C:` is the system
+# drive and `%user%` matches every folder under C:\Users.
+# Files the running system keeps open (registry hives, $MFT) need the raw
+# NTFS reader on the roadmap; until then they are reported as errors in the
+# manifest instead of being skipped silently.
+
+artifacts:
+  - id: win.registry.system
+    name: Registry hives (system)
+    category: Registry
+    os: [windows]
+    default: true
+    description: SAM, SECURITY, SOFTWARE, SYSTEM and DEFAULT hives with their transaction logs.
+    details: |
+      SYSTEM: services, drivers, USB devices, network interfaces, ShimCache, BAM, time zone.
+      SOFTWARE: installed programs, Run keys, network profiles, Windows version.
+      SAM: local accounts, logon counts, last password change.
+      SECURITY: LSA secrets and cached domain logons (sensitive).
+      The .LOG1/.LOG2 files hold changes not yet written to the hive; collect them
+      or recent changes are lost. Typically 50-300 MB.
+    sources:
+      - { path: 'C:\Windows\System32\config\', mask: 'SAM*' }
+      - { path: 'C:\Windows\System32\config\', mask: 'SECURITY*' }
+      - { path: 'C:\Windows\System32\config\', mask: 'SOFTWARE*' }
+      - { path: 'C:\Windows\System32\config\', mask: 'SYSTEM*' }
+      - { path: 'C:\Windows\System32\config\', mask: 'DEFAULT*' }
+
+  - id: win.registry.regback
+    name: Registry backups (RegBack)
+    category: Registry
+    os: [windows]
+    description: Older copies of the system hives kept by Windows.
+    details: |
+      Lets you compare the hives against an earlier state (persistence added,
+      accounts created). Empty by default since Windows 10 1803 unless the
+      EnablePeriodicBackup policy is set. Usually 0-200 MB.
+    sources:
+      - { path: 'C:\Windows\System32\config\RegBack\' }
+
+  - id: win.registry.user
+    name: Registry hives (users)
+    category: Registry
+    os: [windows]
+    default: true
+    description: NTUSER.DAT and UsrClass.dat of every profile, with transaction logs.
+    details: |
+      NTUSER.DAT: per-user Run keys, RecentDocs, TypedPaths, RunMRU, UserAssist
+      (programs launched via Explorer, with counts and last run time), mapped drives.
+      UsrClass.dat: ShellBags (folders the user opened, even on removed USB drives
+      or network shares) and COM hijacking persistence.
+      A few MB per profile.
+    sources:
+      - { path: 'C:\Users\%user%\', mask: 'NTUSER.DAT*' }
+      - { path: 'C:\Users\%user%\AppData\Local\Microsoft\Windows\', mask: 'UsrClass.dat*' }
+
+  - id: win.evtx
+    name: Event logs
+    category: Event logs
+    os: [windows]
+    default: true
+    description: Every .evtx channel (Security, System, PowerShell, RDP, Sysmon, Defender...).
+    details: |
+      The main source for logons (4624/4625), account changes, service installs
+      (7045), scheduled tasks (4698), PowerShell script blocks (4104), RDP sessions
+      and Sysmon telemetry if installed.
+      Check each channel's oldest record: on busy servers the Security log may
+      cover only hours. Typically 100 MB - 2 GB.
+    sources:
+      - { path: 'C:\Windows\System32\winevt\Logs\', mask: '*.evtx' }
+
+  - id: win.amcache
+    name: Amcache
+    category: Execution
+    os: [windows]
+    default: true
+    description: Amcache.hve, inventory of executables seen on the system, with SHA-1.
+    details: |
+      Records path, SHA-1, size and compile time of programs and drivers that were
+      present or run. The SHA-1 survives deletion of the file, so you can look it up
+      in threat intelligence. Presence does not prove execution on its own.
+      Usually 5-50 MB.
+    sources:
+      - { path: 'C:\Windows\AppCompat\Programs\', mask: 'Amcache.hve*' }
+
+  - id: win.prefetch
+    name: Prefetch
+    category: Execution
+    os: [windows]
+    default: true
+    description: "Prefetch files: what ran, how many times and the last eight run times."
+    details: |
+      Strong evidence of execution on workstations, including tools deleted after
+      use (mimikatz, psexec, rclone). Each file also lists files and folders the
+      program touched in its first seconds.
+      Disabled by default on Windows Server. Under 50 MB.
+    sources:
+      - { path: 'C:\Windows\Prefetch\', mask: '*.pf' }
+
+  - id: win.srum
+    name: SRUM
+    category: Execution
+    os: [windows]
+    description: "System Resource Usage Monitor database: per-app network bytes and runtime, about 30 days."
+    details: |
+      Shows how many bytes each application sent and received per hour; useful to
+      size data exfiltration. Also keeps app runtime and energy use.
+      Open with the SOFTWARE hive to resolve names. 10-200 MB.
+    sources:
+      - { path: 'C:\Windows\System32\SRU\', recursive: true }
+
+  - id: win.tasks
+    name: Scheduled tasks
+    category: Persistence
+    os: [windows]
+    default: true
+    description: Task XML definitions (command, trigger, author, creation date).
+    details: |
+      One of the most common persistence methods. Compare with the TaskCache keys in
+      the SOFTWARE hive: a task present in the registry but missing here, or the
+      reverse, suggests tampering. Under 10 MB.
+    sources:
+      - { path: 'C:\Windows\System32\Tasks\', recursive: true }
+      - { path: 'C:\Windows\Tasks\' }
+
+  - id: win.startup
+    name: Startup folders
+    category: Persistence
+    os: [windows]
+    default: true
+    description: Shortcuts and scripts in the all-users and per-user Startup folders.
+    details: |
+      Anything here runs at logon. Usually a few KB.
+    sources:
+      - { path: 'C:\ProgramData\Microsoft\Windows\Start Menu\Programs\StartUp\' }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup\' }
+
+  - id: win.wmi
+    name: WMI repository
+    category: Persistence
+    os: [windows]
+    description: WMI CIM repository (OBJECTS.DATA, INDEX.BTR, mapping files).
+    details: |
+      Holds WMI event subscriptions (filter + consumer + binding), a fileless
+      persistence method used by many intrusion sets. Parse offline with
+      tools that read the CIM repository. 20-500 MB.
+    sources:
+      - { path: 'C:\Windows\System32\wbem\Repository\', recursive: true }
+
+  - id: win.lnk_jumplists
+    name: LNK files and Jump Lists
+    category: File and folder access
+    os: [windows]
+    default: true
+    description: Recent items and Jump Lists of every user.
+    details: |
+      Shows files and folders opened, with the target's timestamps, size, volume
+      serial number and sometimes the machine name, even after the target is gone
+      or was on a USB drive or share. A few MB per user.
+    sources:
+      - { path: 'C:\Users\%user%\AppData\Roaming\Microsoft\Windows\Recent\', recursive: true }
+
+  - id: win.powershell_history
+    name: PowerShell history (PSReadLine)
+    category: Command history
+    os: [windows]
+    default: true
+    description: "ConsoleHost_history.txt of every user: commands typed in interactive PowerShell."
+    details: |
+      Plain text, no timestamps, survives logoff. Often shows attacker reconnaissance
+      and download commands. Kilobytes.
+    sources:
+      - { path: 'C:\Users\%user%\AppData\Roaming\Microsoft\Windows\PowerShell\PSReadLine\', mask: '*.txt' }
+
+  - id: win.browsers
+    name: Browser history (Chrome, Edge, Firefox)
+    category: Browsers
+    os: [windows]
+    default: true
+    description: History, downloads and cookie databases of the common browsers, every profile.
+    details: |
+      SQLite databases: URLs visited with times, downloaded files with source URL,
+      typed URLs. The -wal/-journal files hold recent records not yet merged.
+      Cache folders are not included (large). 10-500 MB.
+    sources:
+      - { path: 'C:\Users\%user%\AppData\Local\Google\Chrome\User Data\*\', mask: 'History*' }
+      - { path: 'C:\Users\%user%\AppData\Local\Google\Chrome\User Data\*\Network\', mask: 'Cookies*' }
+      - { path: 'C:\Users\%user%\AppData\Local\Microsoft\Edge\User Data\*\', mask: 'History*' }
+      - { path: 'C:\Users\%user%\AppData\Local\Microsoft\Edge\User Data\*\Network\', mask: 'Cookies*' }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Mozilla\Firefox\Profiles\*\', mask: 'places.sqlite*' }
+      - { path: 'C:\Users\%user%\AppData\Roaming\Mozilla\Firefox\Profiles\*\', mask: 'cookies.sqlite*' }
+
+  - id: win.defender
+    name: Microsoft Defender logs
+    category: Security products
+    os: [windows]
+    default: true
+    description: MPLog files and detection history.
+    details: |
+      MPLog records scans, detections and, on recent builds, process and file
+      activity Defender looked at. Detection history keeps threats found, even
+      after the operational event log rolled over. Under 100 MB.
+    sources:
+      - { path: 'C:\ProgramData\Microsoft\Windows Defender\Support\', mask: 'MPLog*' }
+      - { path: 'C:\ProgramData\Microsoft\Windows Defender\Scans\History\Service\DetectionHistory\', recursive: true }
+
+  - id: win.rdp_cache
+    name: RDP bitmap cache
+    category: Lateral movement
+    os: [windows]
+    description: Bitmap tiles of remote desktop sessions started from this machine.
+    details: |
+      Can be reassembled into screenshots of what the user (or intruder) saw on the
+      remote host. Up to ~100 MB per user.
+    sources:
+      - { path: 'C:\Users\%user%\AppData\Local\Microsoft\Terminal Server Client\Cache\', recursive: true }
+
+  - id: win.hosts
+    name: hosts and network config files
+    category: Network
+    os: [windows]
+    default: true
+    description: hosts, networks, lmhosts from drivers\etc.
+    details: |
+      A modified hosts file redirects names (blocking security updates or
+      phishing). Kilobytes.
+    sources:
+      - { path: 'C:\Windows\System32\drivers\etc\' }
+
+  - id: win.iis_logs
+    name: IIS logs
+    category: Server logs
+    os: [windows]
+    description: IIS web server access logs.
+    details: |
+      Web shell access, exploitation attempts and data pulled through the web
+      server. Can be very large on busy servers; check the plan first.
+    sources:
+      - { path: 'C:\inetpub\logs\LogFiles\', mask: '*.log', recursive: true }

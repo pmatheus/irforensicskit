@@ -1,0 +1,377 @@
+import { Button, CheckBox, ComboBox, LineEdit, ListView, ProgressIndicator, ScrollView, Palette } from "std-widgets.slint";
+
+// key >= 0: artifact index; key < 0: category header -(index + 1)
+export struct ArtifactRow {
+    key: int,
+    header: bool,
+    collapsed: bool,
+    name: string,
+    badge: string,
+    count: string,
+    size: string,
+    checked: bool,
+}
+
+export struct Estimate {
+    id: string,
+    files: int,
+    bytes-hi: int,
+    bytes-lo: int,
+}
+
+export struct PlanResult {
+    text: string,
+    warnings: string,
+    estimates: [Estimate],
+}
+
+export struct Preset {
+    name: string,
+    summary: string,
+}
+
+component Badge inherits Rectangle {
+    in property <string> text;
+    in property <color> tint: #2a4a8a;
+    background: tint.with-alpha(0.12);
+    border-radius: 3px;
+    width: label.preferred-width + 10px;
+    height: 16px;
+    label := Text {
+        text: root.text;
+        font-size: 10px;
+        font-weight: 600;
+        color: root.tint;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component PresetCard inherits Rectangle {
+    in property <string> title;
+    in property <string> summary;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    callback clicked();
+    border-radius: 6px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? #1a4fa0 : #c9ced6;
+    background: root.selected ? #eaf1fd : (touch.has-hover ? #f4f7fb : #ffffff);
+    min-height: 62px;
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        padding: 7px;
+        spacing: 2px;
+        alignment: start;
+        Text { text: root.title; font-weight: 700; font-size: 14px; color: root.selected ? #12408a : #1d1d1f; }
+        Text { text: root.summary; wrap: word-wrap; font-size: 11px; color: #555; }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "irkit — live response collector";
+    // Fits a 1024x768 console (iLO/iDRAC, VM consoles) with the taskbar shown.
+    preferred-width: 1000px;
+    preferred-height: 700px;
+    min-width: 760px;
+    min-height: 520px;
+    background: #f7f8fa;
+
+    init => { Palette.color-scheme = ColorScheme.light; }
+
+    // header
+    in property <string> host-line;
+    in property <bool> elevated;
+
+    // presets
+    in property <[Preset]> presets;
+    in-out property <int> preset-index: -1;
+    in property <[string]> more-presets;
+    in-out property <int> more-index: 0;
+
+    // artifact list
+    in property <[ArtifactRow]> rows;
+    in property <string> selection-summary;
+    in-out property <string> search;
+    in-out property <bool> only-selected;
+    in-out property <int> current-key: -1;
+
+    // details pane
+    in property <string> detail-name;
+    in property <string> detail-id;
+    in property <string> detail-badge;
+    in property <string> detail-size;
+    in property <string> detail-text;
+    in property <string> detail-sources;
+    in property <[string]> detail-refs;
+
+    // run
+    in-out property <string> dest;
+    in-out property <string> case-id: "case";
+    in-out property <bool> memory;
+    in property <string> memory-note;
+    in property <string> plan-text: "Pick a preset or artifacts, then press Estimate to compare the size with the free space.";
+    in property <string> warnings;
+    in property <float> progress;
+    in property <bool> running;
+    in property <string> status;
+    in property <string> log;
+
+    callback preset-clicked(int);
+    callback more-selected(int);
+    callback toggle(int, bool);
+    callback header-clicked(int);
+    callback row-clicked(int);
+    callback search-edited(string);
+    callback only-selected-changed(bool);
+    callback select-visible(bool);
+    callback expand-all(bool);
+    callback open-url(string);
+    callback estimate();
+    callback plan-ready(PlanResult);
+    callback collect();
+    callback cancel();
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+
+        // ── title bar
+        HorizontalLayout {
+            spacing: 12px;
+            Text { text: "irkit"; font-size: 22px; font-weight: 800; color: #12408a; vertical-alignment: center; }
+            Text { text: root.host-line; vertical-alignment: center; color: #555; }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.elevated: Rectangle {
+                background: #b3261e;
+                border-radius: 4px;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Text { text: "Not running as administrator/root: locked files and memory will fail"; color: white; vertical-alignment: center; font-weight: 600; }
+                }
+            }
+        }
+
+        // ── presets
+        HorizontalLayout {
+            spacing: 8px;
+            for p[i] in root.presets: PresetCard {
+                horizontal-stretch: 1;
+                title: p.name;
+                summary: p.summary;
+                selected: i == root.preset-index;
+                enabled: !root.running;
+                clicked => { root.preset-clicked(i); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "More presets (KAPE compound targets and others):"; vertical-alignment: center; color: #555; }
+            ComboBox {
+                width: 300px;
+                model: root.more-presets;
+                current-index <=> root.more-index;
+                enabled: !root.running;
+                selected => { root.more-selected(self.current-index); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: root.selection-summary; vertical-alignment: center; font-weight: 600; color: #333; }
+        }
+
+        // ── list + details
+        HorizontalLayout {
+            spacing: 10px;
+            vertical-stretch: 1;
+
+            Rectangle {
+                width: 46%;
+                background: white;
+                border-width: 1px;
+                border-color: #d5d9e0;
+                border-radius: 6px;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            placeholder-text: "Search: shellbags, bam, evtx, $mft, anydesk, chrome…";
+                            text <=> root.search;
+                            edited(t) => { root.search-edited(t); }
+                        }
+                        CheckBox {
+                            text: "Selected only";
+                            checked <=> root.only-selected;
+                            toggled => { root.only-selected-changed(self.checked); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Button { text: "Select shown"; enabled: !root.running; clicked => { root.select-visible(true); } }
+                        Button { text: "Clear shown"; enabled: !root.running; clicked => { root.select-visible(false); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        Button { text: "Expand"; clicked => { root.expand-all(true); } }
+                        Button { text: "Collapse"; clicked => { root.expand-all(false); } }
+                    }
+                    ListView {
+                        vertical-stretch: 1;
+                        for row in root.rows: Rectangle {
+                            height: row.header ? 30px : 26px;
+                            background: row.header ? #f0f2f6 : (row.key == root.current-key ? #dde7f5 : (rowtouch.has-hover ? #f6f8fb : transparent));
+                            rowtouch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if (row.header) { root.header-clicked(row.key); } else { root.row-clicked(row.key); }
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: row.header ? 4px : 18px;
+                                padding-right: 8px;
+                                spacing: 6px;
+                                CheckBox {
+                                    checked: row.checked;
+                                    enabled: !root.running;
+                                    toggled => { root.toggle(row.key, self.checked); }
+                                }
+                                if row.header: Text {
+                                    text: (row.collapsed ? "+  " : "−  ") + row.name;
+                                    font-weight: 700;
+                                    color: #6b4700;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                if !row.header: Text {
+                                    text: row.name;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                    overflow: elide;
+                                    color: row.key == root.current-key ? #12408a : #1d1d1f;
+                                }
+                                if !row.header && row.badge != "": Badge {
+                                    y: (parent.height - self.height) / 2;
+                                    text: row.badge;
+                                    tint: row.badge == "KAPE" ? #6a3fb5 : (row.badge == "EXE" ? #b3261e : #1f7a4d);
+                                }
+                                if row.size != "": Text {
+                                    text: row.size;
+                                    color: #666;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                                if row.header: Text {
+                                    text: row.count;
+                                    color: #666;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                background: white;
+                border-width: 1px;
+                border-color: #d5d9e0;
+                border-radius: 6px;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 10px;
+                        alignment: start;
+                        if root.current-key < 0: VerticalLayout {
+                            spacing: 8px;
+                            Text { text: "How to use"; font-size: 17px; font-weight: 700; }
+                            Text {
+                                wrap: word-wrap;
+                                color: #333;
+                                text: "1. Pick a preset above. Basic covers registry (ShellBags, BAM/DAM, UserAssist, ShimCache, USB), event logs and execution evidence. SANS and KAPE triage add the USN journal, browsers, remote-access tools and more. Full adds every executable with MD5/SHA-1/SHA-256/TLSH/ssdeep.\n\n2. Adjust: search for anything (\"anydesk\", \"bam\", \"$mft\") and tick or untick. Click a name to see exactly which files it takes and why they matter.\n\n3. Choose where to write (a USB or network drive, not the system disk) and press Estimate.\n\n4. Collect. Memory goes first, then live state, then files. Everything is hashed into manifest.json.";
+                            }
+                        }
+                        if root.current-key >= 0: HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: root.detail-name; font-size: 18px; font-weight: 700; wrap: word-wrap; horizontal-stretch: 1; }
+                            if root.detail-badge != "": Badge {
+                                text: root.detail-badge;
+                                tint: root.detail-badge == "KAPE" ? #6a3fb5 : (root.detail-badge == "EXE" ? #b3261e : #1f7a4d);
+                            }
+                        }
+                        if root.current-key >= 0: Text { text: root.detail-id + (root.detail-size != "" ? "   ·   " + root.detail-size : ""); color: #888; font-size: 11px; }
+                        if root.current-key >= 0: Text { text: root.detail-text; wrap: word-wrap; color: #1d1d1f; }
+                        if root.current-key >= 0 && root.detail-sources != "": Text { text: "What is collected"; font-weight: 700; color: #333; }
+                        if root.current-key >= 0 && root.detail-sources != "": Rectangle {
+                            background: #f4f6f9;
+                            border-radius: 4px;
+                            VerticalLayout {
+                                padding: 8px;
+                                Text { text: root.detail-sources; font-family: "monospace"; font-size: 11px; wrap: word-wrap; color: #333; }
+                            }
+                        }
+                        if root.current-key >= 0 && root.detail-refs.length > 0: Text { text: "Read more"; font-weight: 700; color: #333; }
+                        if root.current-key >= 0: VerticalLayout {
+                            spacing: 2px;
+                            for r in root.detail-refs: TouchArea {
+                                mouse-cursor: pointer;
+                                height: 18px;
+                                clicked => { root.open-url(r); }
+                                Text { text: r; color: #1a4fa0; font-size: 11px; overflow: elide; width: parent.width; horizontal-alignment: left; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── destination + run
+        Rectangle {
+            background: white;
+            border-width: 1px;
+            border-color: #d5d9e0;
+            border-radius: 6px;
+            VerticalLayout {
+                padding: 8px;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Save to:"; vertical-alignment: center; font-weight: 600; }
+                    LineEdit { text <=> root.dest; horizontal-stretch: 1; enabled: !root.running; }
+                    Text { text: "Case:"; vertical-alignment: center; font-weight: 600; }
+                    LineEdit { text <=> root.case-id; width: 160px; enabled: !root.running; }
+                    CheckBox { text: "Physical memory first"; checked <=> root.memory; enabled: !root.running; }
+                }
+                if root.memory-note != "": Text { text: root.memory-note; color: #8a5a00; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: root.plan-text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+                    Button { text: "Estimate"; enabled: !root.running; clicked => { root.estimate(); } }
+                    Button { text: "Collect"; primary: true; enabled: !root.running; clicked => { root.collect(); } }
+                    Button { text: "Cancel"; enabled: root.running; clicked => { root.cancel(); } }
+                }
+                if root.warnings != "": Text { text: root.warnings; color: #b3261e; wrap: word-wrap; }
+                if root.running || root.progress > 0: HorizontalLayout {
+                    spacing: 8px;
+                    ProgressIndicator { progress: root.progress; height: 8px; horizontal-stretch: 1; y: (parent.height - self.height) / 2; }
+                    Text { text: root.status; font-size: 11px; color: #555; width: 45%; overflow: elide; }
+                }
+            }
+        }
+        if root.log != "": Rectangle {
+            height: 80px;
+            background: white;
+            border-width: 1px;
+            border-color: #d5d9e0;
+            border-radius: 6px;
+            ScrollView {
+                Text { x: 6px; text: root.log; font-family: "monospace"; font-size: 11px; wrap: word-wrap; }
+            }
+        }
+    }
+}
