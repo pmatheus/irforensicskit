@@ -108,7 +108,7 @@ pub fn build(catalog: &Catalog, sel: &Selection, dest: &Path, exclude: Option<&P
             if scan.copy {
                 // Walk with a time budget: the estimate is a guide, not a promise.
                 let deadline = std::time::Instant::now() + SCAN_ESTIMATE_BUDGET;
-                let (cands, partial) = crate::binaries::candidates_until(scan, exclude, Some(deadline));
+                let (cands, partial) = crate::binaries::candidates_until(scan, exclude, Some(deadline), None, &mut |_, _| {});
                 let max = scan.max_size_mb.saturating_mul(1024 * 1024);
                 for (p, size) in cands {
                     if size <= max && crate::binaries::likely_executable(&p, &scan.kinds) {
@@ -158,7 +158,14 @@ pub fn build(catalog: &Catalog, sel: &Selection, dest: &Path, exclude: Option<&P
         );
     }
     if !system::is_elevated() {
-        warnings.push("not running as administrator/root: protected files and memory will fail".into());
+        warnings.push(
+            match crate::Os::current() {
+                crate::Os::Windows => "not running as administrator: locked files and memory will fail",
+                crate::Os::Linux => "not running as root: protected files and memory will fail",
+                crate::Os::Macos => "not running as root: protected files will fail",
+            }
+            .into(),
+        );
     }
     if !system::full_disk_access() {
         warnings.push(

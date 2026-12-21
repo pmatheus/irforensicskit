@@ -24,6 +24,12 @@ use sha2::{Digest, Sha256};
 
 use crate::catalog::{BinaryScan, ExecKind};
 
+/// What the executable inventory is doing right now.
+pub enum ScanProgress<'a> {
+    Listing { path: &'a Path, files: usize },
+    Hashing { path: &'a Path, executables: usize, bytes_read: u64 },
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct BinaryRecord {
     pub path: PathBuf,
@@ -94,15 +100,20 @@ pub fn sniff(head: &[u8]) -> Option<ExecKind> {
 /// Candidate files under the scan roots (no content check yet): used by the
 /// plan for counts and sizes, and by the scan itself.
 pub fn candidates(scan: &BinaryScan, exclude_dir: Option<&Path>) -> Vec<(PathBuf, u64)> {
-    candidates_until(scan, exclude_dir, None).0
+    candidates_until(scan, exclude_dir, None, None, &mut |_, _| {}).0
 }
 
-/// Like [`candidates`], but stops at `deadline`; the flag says it stopped early.
+/// Like [`candidates`], but stops at `deadline` or when `cancel` is set; the
+/// flag says it stopped early. `tick` gets the current path and the number of
+/// files listed so far, about twice a second.
 pub fn candidates_until(
     scan: &BinaryScan,
     exclude_dir: Option<&Path>,
     deadline: Option<std::time::Instant>,
+    cancel: Option<&AtomicBool>,
+    tick: &mut dyn FnMut(&Path, usize),
 ) -> (Vec<(PathBuf, u64)>, bool) {
+    let mut last_tick = std::time::Instant::now();
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let excl: Vec<String> = scan.exclude.iter().map(|e| e.to_ascii_lowercase().replace('\\', "/")).collect();
@@ -119,8 +130,14 @@ pub fn candidates_until(
                 !excl.iter().any(|x| p.contains(x.as_str()))
             });
             for e in walker.filter_map(|e| e.ok()) {
-                if deadline.is_some_and(|d| std::time::Instant::now() > d) {
+                if deadline.is_some_and(|d| std::time::Instant::now() > d)
+                    || cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+                {
                     return (out, true);
+                }
+                if last_tick.elapsed().as_millis() >= 400 {
+                    last_tick = std::time::Instant::now();
+                    tick(e.path(), out.len());
                 }
                 if !e.file_type().is_file() {
                     continue;
@@ -169,15 +186,15 @@ pub struct ScanSummary {
 }
 
 /// Walk, identify, hash and (optionally) store, on several threads.
-/// `progress` receives the current path, executables found and bytes read,
-/// about twice a second.
+/// `progress` is called about twice a second, while the folders are being
+/// listed and then while the executables are hashed.
 pub fn run(
     artifact: &str,
     scan: &BinaryScan,
     out_root: &Path,
     exclude_dir: Option<&Path>,
     cancel: &AtomicBool,
-    mut progress: impl FnMut(&Path, usize, u64),
+    mut progress: impl FnMut(ScanProgress),
 ) -> Result<ScanSummary> {
     use std::sync::atomic::{AtomicU64, AtomicUsize};
     use std::sync::{Mutex, mpsc};
@@ -189,7 +206,9 @@ pub fn run(
     writeln!(csv, "path,kind,size,md5,sha1,sha256,tlsh,ssdeep,modified_utc,created_utc,stored,error")?;
 
     let max = scan.max_size_mb.saturating_mul(1024 * 1024);
-    let list = candidates(scan, exclude_dir);
+    let (list, _) = candidates_until(scan, exclude_dir, None, Some(cancel), &mut |path, files| {
+        progress(ScanProgress::Listing { path, files });
+    });
     let next = AtomicUsize::new(0);
     let bytes_read = AtomicU64::new(0);
     let bytes_stored = AtomicU64::new(0);
@@ -230,7 +249,11 @@ pub fn run(
                 summary.errors += 1;
             }
             if last.elapsed() >= std::time::Duration::from_millis(500) {
-                progress(&rec.path, summary.executables, bytes_read.load(Ordering::Relaxed));
+                progress(ScanProgress::Hashing {
+                    path: &rec.path,
+                    executables: summary.executables,
+                    bytes_read: bytes_read.load(Ordering::Relaxed),
+                });
                 last = std::time::Instant::now();
             }
             if write_err.is_none() {

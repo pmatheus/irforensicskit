@@ -136,10 +136,17 @@ pub fn run(
     let out = opts.dest.join(output_dir_name(&opts.case, &host.hostname));
     std::fs::create_dir_all(&out).with_context(|| format!("creating {}", out.display()))?;
     let mut log = BufWriter::new(File::create(out.join("events.ndjson"))?);
+    // Progress lines come once per file: writing each one through to a USB
+    // stick costs more than the copy of a small file. They reach the disk at
+    // most a few times a second; everything else is written at once.
+    let mut last_flush = std::time::Instant::now();
     let mut emit = |e: Event| {
         if let Ok(line) = serde_json::to_string(&e) {
             let _ = writeln!(log, "{line}");
-            let _ = log.flush();
+            if !matches!(e, Event::Progress { .. }) || last_flush.elapsed().as_millis() >= 250 {
+                let _ = log.flush();
+                last_flush = std::time::Instant::now();
+            }
         }
         on_event(&e);
     };
@@ -164,7 +171,7 @@ pub fn run(
     let mut memory_record = None;
     if sel.memory && !cancel.load(Ordering::Relaxed) {
         emit(Event::Phase { name: "memory".into() });
-        match short_of(plan.memory_bytes).map_or_else(|| memory_phase(&out, opts, &mut emit), |free| {
+        match short_of(plan.memory_bytes).map_or_else(|| memory_phase(&out, opts, total, &mut emit), |free| {
             Err(anyhow::anyhow!("{}: memory image of {} not written", full_msg(free), crate::system::human_bytes(plan.memory_bytes)))
         }) {
             Ok(rec) => {
@@ -382,12 +389,17 @@ pub fn run(
             continue;
         }
         let base_done = done;
-        let res = crate::binaries::run(&id, &scan, &out, Some(&out), cancel, |p, found, read| {
-            emit(Event::Progress {
-                done_bytes: base_done,
-                total_bytes: total,
-                current: format!("{found} executables hashed, {} read · {}", crate::system::human_bytes(read), p.display()),
-            });
+        let res = crate::binaries::run(&id, &scan, &out, Some(&out), cancel, |p| {
+            use crate::binaries::ScanProgress;
+            let current = match p {
+                ScanProgress::Listing { path, files } => format!("listing folders: {files} files so far · {}", path.display()),
+                ScanProgress::Hashing { path, executables, bytes_read } => format!(
+                    "{executables} executables hashed, {} read · {}",
+                    crate::system::human_bytes(bytes_read),
+                    path.display()
+                ),
+            };
+            emit(Event::Progress { done_bytes: base_done, total_bytes: total, current });
         });
         match res {
             Ok(sum) => {
@@ -450,7 +462,7 @@ pub fn run(
     Ok(out)
 }
 
-fn memory_phase(out: &Path, opts: &CollectOptions, emit: &mut impl FnMut(Event)) -> Result<FileRecord> {
+fn memory_phase(out: &Path, opts: &CollectOptions, total: u64, emit: &mut impl FnMut(Event)) -> Result<FileRecord> {
     let os = Os::current();
     if os == Os::Macos {
         anyhow::bail!("physical memory cannot be acquired on a live macOS system");
@@ -464,7 +476,13 @@ fn memory_phase(out: &Path, opts: &CollectOptions, emit: &mut impl FnMut(Event))
     let rel = PathBuf::from("memory").join(format!("memory.{}", tool.kind.file_extension()));
     let image = out.join(&rel);
     emit(Event::Progress { done_bytes: 0, total_bytes: 0, current: format!("running {}", tool.path.display()) });
-    memory::acquire(&tool, &image)?;
+    memory::acquire(&tool, &image, |written| {
+        emit(Event::Progress {
+            done_bytes: written,
+            total_bytes: total,
+            current: format!("memory image: {} written", crate::system::human_bytes(written)),
+        });
+    })?;
 
     if os == Os::Linux {
         for src in memory::linux_symbol_sources() {

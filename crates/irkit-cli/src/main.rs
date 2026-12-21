@@ -147,14 +147,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 println!("{}", serde_json::to_string_pretty(&v)?);
             } else {
                 println!("Presets:");
-                for p in cat.profiles.iter().filter(|p| p.featured) {
-                    let mem = if p.memory { " [+memory]" } else { "" };
-                    println!("  {:<22} {} - {}{mem}", p.id, p.name, p.summary.as_deref().unwrap_or(""));
+                // names and summaries as they apply to this operating system
+                let mem_here = os != Os::Macos;
+                for p in cat.profiles.iter().filter(|p| p.featured_on(os)) {
+                    let mem = if p.memory && mem_here { " [+memory]" } else { "" };
+                    println!("  {:<22} {} - {}{mem}", p.id, p.name_for(os), p.summary_for(os).unwrap_or(""));
                 }
                 println!("\nOther profiles:");
-                for p in cat.profiles.iter().filter(|p| !p.featured) {
-                    let mem = if p.memory { " [+memory]" } else { "" };
-                    println!("  {:<30} {}{mem}", p.id, p.name);
+                for p in cat.profiles.iter().filter(|p| !p.featured_on(os) && (all_os || cat.profile_applies(&p.id, os))) {
+                    let mem = if p.memory && mem_here { " [+memory]" } else { "" };
+                    println!("  {:<30} {}{mem}", p.id, p.name_for(os));
                 }
                 let mut last = "";
                 for a in arts {

@@ -78,6 +78,9 @@ pub fn expand_source(src: &Source, exclude: Option<&Path>) -> Vec<PathBuf> {
     }
 
     let mut files = Vec::new();
+    // A folder reached through two wildcard roots is listed once; a set keeps
+    // that check cheap on sources with tens of thousands of files.
+    let mut listed: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
     for root in roots {
         // NTFS metadata files and alternate data streams (`$MFT`,
         // `$UsnJrnl:$J`, `$Secure:$SDS`) never show up in a directory listing:
@@ -91,6 +94,7 @@ pub fn expand_source(src: &Source, exclude: Option<&Path>) -> Vec<PathBuf> {
                 continue;
             }
             if std::fs::symlink_metadata(&candidate).map(|m| m.file_type().is_file()).unwrap_or(false) {
+                listed.insert(candidate.clone());
                 files.push(candidate);
                 if !src.recursive {
                     continue;
@@ -126,7 +130,7 @@ pub fn expand_source(src: &Source, exclude: Option<&Path>) -> Vec<PathBuf> {
             let name = entry.file_name().to_string_lossy();
             if mask.matches(&name, opts) {
                 let p = entry.into_path();
-                if !files.contains(&p) {
+                if listed.insert(p.clone()) {
                     files.push(p);
                 }
             }

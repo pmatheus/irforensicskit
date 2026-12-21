@@ -184,6 +184,7 @@ pub fn import_dir(dir: &Path) -> Result<Imported> {
                 include: Vec::new(),
                 featured: false,
                 summary: None,
+                os_text: Default::default(),
             });
         }
     }

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use irkit_core::{collect, plan, system::human_bytes, Catalog, CollectOptions, Event, Os, Plan, Selection};
@@ -48,6 +48,13 @@ struct App {
     plan: Option<Plan>,
     log: Vec<String>,
     progress: (u64, u64),
+    /// Phase and item being collected, shown under the progress bar.
+    phase: String,
+    current: String,
+    started: Option<Instant>,
+    took: Option<Duration>,
+    warnings: usize,
+    errors: usize,
     rx: Option<mpsc::Receiver<Event>>,
     cancel: Arc<AtomicBool>,
 }
@@ -56,8 +63,8 @@ impl App {
     fn new(cat: Catalog, tools: PathBuf) -> App {
         let os = Os::current();
         let selected = cat.for_os(os).filter(|a| a.default).map(|a| a.id.clone()).collect();
-        let mut profile_order: Vec<String> = cat.profiles.iter().filter(|p| p.featured).map(|p| p.id.clone()).collect();
-        profile_order.extend(cat.profiles.iter().filter(|p| !p.featured).map(|p| p.id.clone()));
+        let mut profile_order: Vec<String> = cat.profiles.iter().filter(|p| p.featured_on(Os::current())).map(|p| p.id.clone()).collect();
+        profile_order.extend(cat.profiles.iter().filter(|p| !p.featured_on(Os::current())).map(|p| p.id.clone()));
         let mut app = App {
             cat,
             tools,
@@ -74,6 +81,12 @@ impl App {
             plan: None,
             log: Vec::new(),
             progress: (0, 0),
+            phase: String::new(),
+            current: String::new(),
+            started: None,
+            took: None,
+            warnings: 0,
+            errors: 0,
             rx: None,
             cancel: Arc::new(AtomicBool::new(false)),
         };
@@ -127,7 +140,7 @@ impl App {
         self.profile_idx
             .and_then(|i| self.profile_order.get(i))
             .and_then(|id| self.cat.profile(id))
-            .map(|p| p.name.clone())
+            .map(|p| p.name_for(Os::current()).to_string())
             .unwrap_or_else(|| "custom".into())
     }
 
@@ -193,6 +206,11 @@ impl App {
         let opts = CollectOptions { dest, case: self.case.clone(), examiner: None, tools_dir: self.tools.clone() };
         let cancel = self.cancel.clone();
         self.progress = (0, p.total_bytes);
+        self.phase = "starting".into();
+        self.current.clear();
+        self.started = Some(Instant::now());
+        self.took = None;
+        (self.warnings, self.errors) = (0, 0);
         self.plan = Some(p.clone());
         std::thread::spawn(move || {
             let res = collect::run(&cat, &sel, &p, &opts, &cancel, |e| {
@@ -211,13 +229,29 @@ impl App {
         let mut finished = false;
         while let Ok(e) = rx.try_recv() {
             match &e {
-                Event::Progress { done_bytes, total_bytes, .. } => self.progress = (*done_bytes, *total_bytes),
+                Event::Progress { done_bytes, total_bytes, current } => {
+                    self.progress = (*done_bytes, *total_bytes);
+                    self.current.clone_from(current);
+                }
                 Event::Started { output_dir } => self.log.push(format!("writing to {}", output_dir.display())),
-                Event::Phase { name } => self.log.push(format!("== {name}")),
-                Event::Warning { message } => self.log.push(format!("warn: {message}")),
-                Event::Error { message } => self.log.push(format!("ERROR: {message}")),
-                Event::Finished { files, errors, bytes, cancelled, .. } => {
+                Event::Phase { name } => {
+                    self.phase.clone_from(name);
+                    self.log.push(format!("== {name}"));
+                }
+                Event::Warning { message } => {
+                    self.warnings += 1;
+                    self.log.push(format!("warn: {message}"));
+                }
+                Event::Error { message } => {
+                    self.errors += 1;
+                    self.log.push(format!("ERROR: {message}"));
+                }
+                Event::Finished { files, errors, bytes, cancelled, output_dir } => {
                     let c = if *cancelled { " (cancelled)" } else { "" };
+                    self.errors = *errors;
+                    self.phase = if *cancelled { "cancelled".into() } else { "done".into() };
+                    self.current = output_dir.join("manifest.json").display().to_string();
+                    self.took = self.started.map(|t| t.elapsed());
                     self.log.push(format!("done{c}: {files} items, {}, {errors} errors", human_bytes(*bytes)));
                     finished = true;
                 }
@@ -300,7 +334,7 @@ pub fn run(cat: Catalog, tools: PathBuf) -> Result<()> {
                     KeyCode::PageUp => app.move_cursor(-10),
                     KeyCode::Char(c @ '1'..='9') => {
                         let i = c as usize - '1' as usize;
-                        let featured = app.cat.profiles.iter().filter(|p| p.featured).count();
+                        let featured = app.cat.profiles.iter().filter(|p| p.featured_on(Os::current())).count();
                         if i < featured {
                             app.apply_profile(i);
                         }
@@ -349,27 +383,33 @@ pub fn run(cat: Catalog, tools: PathBuf) -> Result<()> {
 
 fn draw(f: &mut Frame, app: &mut App) {
     let [header, presets, body, footer] =
-        Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Min(8), Constraint::Length(9)]).areas(f.area());
+        Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Min(8), Constraint::Length(10)]).areas(f.area());
     let [left, right] = Layout::horizontal([Constraint::Percentage(45), Constraint::Percentage(55)]).areas(body);
 
     let profile = app.profile_name();
-    let admin = if irkit_core::system::is_elevated() { "admin" } else { "NOT ADMIN" };
     let os = Os::current();
+    let elevated = irkit_core::system::is_elevated();
+    let admin = match (elevated, os) {
+        (true, Os::Windows) => "admin",
+        (true, _) => "root",
+        (false, Os::Windows) => "NOT ADMIN",
+        (false, _) => "NOT ROOT",
+    };
     let total = app.cat.for_os(os).count();
     let chosen = app.cat.for_os(os).filter(|a| app.selected.contains(&a.id)).count();
     f.render_widget(
         Paragraph::new(Line::from(vec![
             Span::styled(" irkit ", Style::new().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)),
             Span::raw(format!("  {}  |  preset: {profile}  |  {chosen}/{total} selected  |  ", os.as_str())),
-            Span::styled(admin, if admin == "admin" { Style::new().fg(Color::Green) } else { Style::new().fg(Color::White).bg(Color::Red) }),
+            Span::styled(admin, if elevated { Style::new().fg(Color::Green) } else { Style::new().fg(Color::White).bg(Color::Red) }),
         ])),
         header,
     );
     let mut spans = vec![Span::styled(" presets: ", Style::new().fg(Color::DarkGray))];
-    for (i, p) in app.cat.profiles.iter().filter(|p| p.featured).enumerate() {
+    for (i, p) in app.cat.profiles.iter().filter(|p| p.featured_on(Os::current())).enumerate() {
         let active = app.profile_idx == Some(i);
         let style = if active { Style::new().fg(Color::Black).bg(Color::Yellow) } else { Style::new().fg(Color::Yellow) };
-        spans.push(Span::styled(format!("[{}] {}", i + 1, p.name), style));
+        spans.push(Span::styled(format!("[{}] {}", i + 1, p.name_for(Os::current())), style));
         spans.push(Span::raw("  "));
     }
     spans.push(Span::styled("p: more", Style::new().fg(Color::DarkGray)));
@@ -480,16 +520,22 @@ fn draw(f: &mut Frame, app: &mut App) {
         right,
     );
 
-    let [info, prog, logs, help] =
-        Layout::vertical([Constraint::Length(2), Constraint::Length(1), Constraint::Min(1), Constraint::Length(1)])
-            .areas(footer);
+    let [info, prog, cur, logs, help] = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Min(1),
+        Constraint::Length(1),
+    ])
+    .areas(footer);
     let editing = |m: &Mode, want: &str| -> &'static str {
         match (m, want) {
             (Mode::EditDest, "d") | (Mode::EditCase, "n") => " <editing, Enter to finish>",
             _ => "",
         }
     };
-    let mem = if app.memory { "[x]" } else { "[ ]" };
+    // macOS does not allow physical memory capture on a live system
+    let mem = if os == Os::Macos { "not available on macOS" } else if app.memory { "[x]" } else { "[ ]" };
     let plan_line = match &app.plan {
         Some(p) => format!(
             "plan: ~{} total, {} free{}",
@@ -508,21 +554,62 @@ fn draw(f: &mut Frame, app: &mut App) {
                 app.case,
                 editing(&app.mode, "n")
             )),
-            Line::styled(format!(" {plan_line}"), Style::new().fg(Color::Cyan)),
+            Line::styled(
+                format!(" {plan_line}"),
+                Style::new().fg(if app.plan.as_ref().is_some_and(|p| p.fits == Some(false)) { Color::Red } else { Color::Cyan }),
+            ),
         ]),
         info,
     );
     if matches!(app.mode, Mode::Running | Mode::Done) {
         let (d, t) = app.progress;
         let ratio = if t == 0 { 0.0 } else { (d as f64 / t as f64).min(1.0) };
-        f.render_widget(Gauge::default().ratio(ratio).label(format!("{} / {}", human_bytes(d), human_bytes(t))), prog);
+        let secs = app.took.or(app.started.map(|s| s.elapsed())).map_or(0, |d| d.as_secs());
+        let color = match (&app.mode, app.errors) {
+            (Mode::Running, _) => Color::Cyan,
+            (_, 0) => Color::Green,
+            _ => Color::Yellow,
+        };
+        f.render_widget(
+            Gauge::default().ratio(ratio).gauge_style(Style::new().fg(color)).label(format!(
+                "{:.0}%  {} / {}  |  {}  |  {}:{:02}  |  {} warnings, {} errors",
+                ratio * 100.0,
+                human_bytes(d),
+                human_bytes(t),
+                app.phase,
+                secs / 60,
+                secs % 60,
+                app.warnings,
+                app.errors
+            )),
+            prog,
+        );
+        f.render_widget(Paragraph::new(format!(" {}", app.current)).style(Style::new().fg(Color::DarkGray)), cur);
     }
-    let tail: Vec<Line> = app.log.iter().rev().take(logs.height as usize).rev().map(|l| Line::raw(format!(" {l}"))).collect();
+    let tail: Vec<Line> = app
+        .log
+        .iter()
+        .rev()
+        .take(logs.height as usize)
+        .rev()
+        .map(|l| {
+            let style = if l.starts_with("ERROR") {
+                Style::new().fg(Color::Red)
+            } else if l.starts_with("warn") {
+                Style::new().fg(Color::Yellow)
+            } else if l.starts_with("==") || l.starts_with("done") {
+                Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+            } else {
+                Style::new()
+            };
+            Line::styled(format!(" {l}"), style)
+        })
+        .collect();
     f.render_widget(Paragraph::new(tail), logs);
     let keys = match app.mode {
         Mode::Running => " x cancel",
         Mode::Search => " type to filter  Enter keep filter  Esc clear",
-        _ => " 1-5 preset  p more presets  / search  space toggle  a all shown  m memory  d dest  n case  Enter plan  c collect  q quit",
+        _ => " 1-9 preset  p more presets  / search  space toggle  a all shown  m memory  d dest  n case  Enter plan  c collect  q quit",
     };
     f.render_widget(Paragraph::new(keys).style(Style::new().fg(Color::DarkGray)), help);
 }

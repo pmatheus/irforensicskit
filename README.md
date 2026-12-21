@@ -7,7 +7,7 @@ destination you choose, with SHA-256 for every file and a manifest.
 Use it when imaging the whole disk is not possible or there is not enough
 space, and as the default way to capture memory.
 
-![irkit-gui on Windows Server 2025: preset cards, searchable artifact tree and description pane](docs/images/gui-windows.png)
+![irkit-gui on Windows Server 2025: preset cards, searchable artifact tree, description pane, destination with free space and the measured size](docs/images/gui-windows.png)
 
 **Download**: the [latest release](https://github.com/pmatheus/irforensicskit/releases/latest)
 has `irkit-<version>-usb.zip`, a ready stick folder with the binaries for
@@ -55,12 +55,21 @@ NTFS stick.
   not extension; object files and source code skipped) with MD5, SHA-1,
   SHA-256, TLSH and ssdeep, hashed on several threads; optionally the files
   themselves, deduplicated by SHA-256.
-- **GUI** (`irkit-gui`) with preset cards, search, collapsible categories, a
-  description of what each artifact proves and exactly which files it takes,
-  per-artifact size estimates and progress. It draws in software, so it opens
-  on VMs without a GPU and over RDP.
+- **GUI** (`irkit-gui`) with preset cards, search, collapsible categories and a
+  description of what each artifact proves and exactly which files it takes.
+  The size is measured as you choose and compared with the free space of the
+  destination, which you can pick from a list of drives. During the run it
+  shows each step (memory, live state, files, executables), what is being
+  written, time left, warnings and errors, and ends on a result screen with
+  the output folder. It draws in software, so it opens on VMs without a GPU
+  and over RDP.
+- **Wording for the system at hand**: presets, help and search hints name what
+  exists on that system. On Linux and macOS "SANS triage" is "Extended
+  triage", the KAPE card is not shown, and macOS (where live memory capture is
+  not possible) shows "Live state only" instead of "Memory only".
 - **TUI** (`irkit` with no arguments) with the same features in a terminal,
-  over SSH and on Server Core: `1`–`5` presets, `/` search, space to toggle.
+  over SSH and on Server Core: number keys for presets, `/` search, space to
+  toggle.
 - **CLI** for scripts and AI agents: `--json` everywhere, side-effect-free
   `plan`, NDJSON events, stable exit codes.
 - **Never fills the disk**: the plan compares the estimate with the real free
@@ -150,7 +159,9 @@ when it is on the system volume.
 
 The 35 other KAPE compound targets (`ServerTriage`, `WebBrowsers`,
 `RemoteAdmin`, `CloudStorage_All`, `Exchange`…) are under "More presets".
-Memory is a separate switch on every preset.
+Memory is a separate switch on every preset. The names above are the Windows
+ones: on Linux and macOS `sans` is shown as "Extended triage", `kapetriage` is
+not a card, and on macOS `memory` is "Live state only".
 
 ## Artifacts
 

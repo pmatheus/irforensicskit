@@ -69,9 +69,10 @@ fn file_name_lower(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
 }
 
-/// Run the tool and write the image to `out`. Blocks until the tool exits.
+/// Run the tool and write the image to `out`. Blocks until the tool exits,
+/// reporting the size of the image so far about twice a second.
 /// The tool's stdout/stderr are saved next to the image as `<image>.tool.log`.
-pub fn acquire(tool: &MemoryTool, out: &Path) -> Result<()> {
+pub fn acquire(tool: &MemoryTool, out: &Path, mut on_progress: impl FnMut(u64)) -> Result<()> {
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -91,12 +92,19 @@ pub fn acquire(tool: &MemoryTool, out: &Path) -> Result<()> {
             cmd.arg(out)
         }
     };
-    let status = cmd
+    let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::from(log))
         .stderr(Stdio::from(log_err))
-        .status()
+        .spawn()
         .with_context(|| format!("starting {}", tool.path.display()))?;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        on_progress(std::fs::metadata(out).map(|m| m.len()).unwrap_or(0));
+    };
     let log_text = std::fs::read_to_string(&log_path).unwrap_or_default();
     let image_len = std::fs::metadata(out).map(|m| m.len()).unwrap_or(0);
     if log_text.contains("Can not open SCM") || log_text.contains("Are you administrator") {

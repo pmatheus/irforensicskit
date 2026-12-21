@@ -1,4 +1,4 @@
-import { Button, CheckBox, ComboBox, LineEdit, ListView, ProgressIndicator, ScrollView, Palette } from "std-widgets.slint";
+import { Button, ComboBox, LineEdit, ListView, ProgressIndicator, ScrollView, Palette } from "std-widgets.slint";
 
 // key >= 0: artifact index; key < 0: category header -(index + 1)
 export struct ArtifactRow {
@@ -9,7 +9,8 @@ export struct ArtifactRow {
     badge: string,
     count: string,
     size: string,
-    checked: bool,
+    // 0 = off, 1 = on, 2 = some of the group
+    state: int,
 }
 
 export struct Estimate {
@@ -20,19 +21,79 @@ export struct Estimate {
 }
 
 export struct PlanResult {
-    text: string,
-    warnings: string,
+    need: string,
+    free: string,
+    frac: float,
+    // -1 = free space unknown, 0 = does not fit, 1 = fits
+    fit: int,
+    // which request this answers; -1 = always show
+    generation: int,
+    warnings: [string],
     estimates: [Estimate],
 }
 
 export struct Preset {
     name: string,
     summary: string,
+    memory: bool,
+}
+
+export struct Tip {
+    title: string,
+    text: string,
+}
+
+export struct Drive {
+    path: string,
+    label: string,
+    detail: string,
+    tag: string,
+    used: float,
+}
+
+// state: 0 = waiting, 1 = running, 2 = done, 3 = had errors, 4 = skipped
+export struct Step {
+    name: string,
+    detail: string,
+    state: int,
+}
+
+// kind: 0 = info, 1 = phase, 2 = warning, 3 = error, 4 = success
+export struct LogLine {
+    kind: int,
+    text: string,
+}
+
+global T {
+    out property <color> bg: #f1f3f7;
+    out property <color> surface: #ffffff;
+    out property <color> sunken: #f5f7fa;
+    out property <color> line: #dde1e8;
+    out property <color> text: #151922;
+    out property <color> muted: #586173;
+    out property <color> faint: #8d95a3;
+    out property <color> ink: #0e1a30;
+    out property <color> accent: #1b52c4;
+    out property <color> accent-soft: #e8effc;
+    out property <color> good: #17794a;
+    out property <color> good-soft: #e4f4ec;
+    out property <color> warn: #8f5200;
+    out property <color> warn-soft: #fff3dc;
+    out property <color> bad: #b3261e;
+    out property <color> bad-soft: #fdebe9;
+    out property <length> radius: 7px;
+}
+
+component Card inherits Rectangle {
+    background: T.surface;
+    border-width: 1px;
+    border-color: T.line;
+    border-radius: T.radius;
 }
 
 component Badge inherits Rectangle {
     in property <string> text;
-    in property <color> tint: #2a4a8a;
+    in property <color> tint: T.accent;
     background: tint.with-alpha(0.12);
     border-radius: 3px;
     width: label.preferred-width + 10px;
@@ -40,36 +101,209 @@ component Badge inherits Rectangle {
     label := Text {
         text: root.text;
         font-size: 10px;
-        font-weight: 600;
+        font-weight: 700;
         color: root.tint;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
 }
 
+component Check inherits Rectangle {
+    in property <int> state;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border-width: root.state == 0 ? 1.5px : 0px;
+    border-color: touch.has-hover && root.enabled ? T.accent : #98a1b0;
+    background: root.state == 0 ? T.surface : (root.enabled ? T.accent : #98a1b0);
+    if root.state == 1: Path {
+        width: 12px;
+        height: 12px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M 2.4 6.4 L 5 9 L 9.8 3.4";
+        stroke: white;
+        stroke-width: 1.8px;
+    }
+    if root.state == 2: Rectangle {
+        width: 8px;
+        height: 2px;
+        border-radius: 1px;
+        background: white;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(root.state != 1); }
+    }
+}
+
+component Chevron inherits Path {
+    in property <bool> open;
+    in property <color> tint: T.muted;
+    width: 10px;
+    height: 10px;
+    viewbox-width: 10;
+    viewbox-height: 10;
+    commands: root.open ? "M 1.5 3.2 L 5 6.8 L 8.5 3.2" : "M 3.2 1.5 L 6.8 5 L 3.2 8.5";
+    stroke: root.tint;
+    stroke-width: 1.6px;
+}
+
+// Small text button for secondary actions in toolbars.
+component Link inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> active;
+    callback clicked();
+    height: 24px;
+    width: label.preferred-width + 16px;
+    border-radius: 5px;
+    border-width: root.active ? 1px : 0px;
+    border-color: T.accent;
+    background: root.active ? T.accent-soft : (touch.has-hover && root.enabled ? #e9edf3 : transparent);
+    label := Text {
+        text: root.text;
+        font-size: 12px;
+        font-weight: 600;
+        color: !root.enabled ? T.faint : (root.active ? T.accent : T.muted);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component PresetCard inherits Rectangle {
     in property <string> title;
     in property <string> summary;
+    in property <bool> memory;
     in property <bool> selected;
     in property <bool> enabled: true;
     callback clicked();
-    border-radius: 6px;
+    border-radius: T.radius;
     border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? #1a4fa0 : #c9ced6;
-    background: root.selected ? #eaf1fd : (touch.has-hover ? #f4f7fb : #ffffff);
-    min-height: 62px;
+    border-color: root.selected ? T.accent : (touch.has-hover ? #b9c2d2 : T.line);
+    background: root.selected ? T.accent-soft : T.surface;
+    min-height: 76px;
+    // equal widths whatever the text length
+    preferred-width: 100px;
+    horizontal-stretch: 1;
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
     VerticalLayout {
-        padding: 7px;
-        spacing: 2px;
+        padding: 9px;
+        spacing: 3px;
         alignment: start;
-        Text { text: root.title; font-weight: 700; font-size: 14px; color: root.selected ? #12408a : #1d1d1f; }
-        Text { text: root.summary; wrap: word-wrap; font-size: 11px; color: #555; }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: root.title;
+                font-weight: 700;
+                font-size: 13px;
+                color: root.selected ? T.accent : T.text;
+                overflow: elide;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: root.summary;
+            wrap: word-wrap;
+            font-size: 11px;
+            color: T.muted;
+        }
     }
+}
+
+component Meter inherits Rectangle {
+    in property <float> value;
+    in property <color> tint: T.accent;
+    height: 6px;
+    border-radius: 3px;
+    background: #e3e7ee;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        height: parent.height;
+        border-radius: 3px;
+        background: root.tint;
+    }
+}
+
+component StepRow inherits Rectangle {
+    in property <Step> step;
+    height: 44px;
+    border-radius: 6px;
+    background: root.step.state == 1 ? T.accent-soft : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 10px;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            border-width: root.step.state == 0 || root.step.state == 4 ? 1.5px : 0px;
+            border-color: #b4bcc9;
+            background: root.step.state == 1 ? T.accent : (root.step.state == 2 ? T.good : (root.step.state == 3 ? T.bad : transparent));
+            if root.step.state == 2: Path {
+                width: 12px;
+                height: 12px;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                commands: "M 2.6 6.4 L 5 8.8 L 9.6 3.6";
+                stroke: white;
+                stroke-width: 1.8px;
+            }
+            if root.step.state == 1: Rectangle {
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: white;
+            }
+            if root.step.state == 3: Text {
+                text: "!";
+                color: white;
+                font-weight: 800;
+                font-size: 12px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            Text {
+                text: root.step.name;
+                font-weight: root.step.state == 1 ? 700 : 600;
+                font-size: 13px;
+                color: root.step.state == 0 || root.step.state == 4 ? T.faint : T.text;
+            }
+            if root.step.detail != "": Text {
+                text: root.step.detail;
+                font-size: 11px;
+                color: root.step.state == 3 ? T.bad : T.muted;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component Stat inherits VerticalLayout {
+    in property <string> value;
+    in property <string> label;
+    in property <color> tint: T.text;
+    spacing: 1px;
+    Text { text: root.value; font-size: 18px; font-weight: 700; color: root.tint; }
+    Text { text: root.label; font-size: 11px; color: T.muted; }
 }
 
 export component AppWindow inherits Window {
@@ -77,15 +311,22 @@ export component AppWindow inherits Window {
     // Fits a 1024x768 console (iLO/iDRAC, VM consoles) with the taskbar shown.
     preferred-width: 1000px;
     preferred-height: 700px;
-    min-width: 760px;
-    min-height: 520px;
-    background: #f7f8fa;
+    min-width: 780px;
+    min-height: 540px;
+    background: T.bg;
+    default-font-size: 13px;
 
     init => { Palette.color-scheme = ColorScheme.light; }
 
     // header
+    in property <string> version;
     in property <string> host-line;
     in property <bool> elevated;
+    in property <string> privilege-text;
+    in property <string> mono-font: "monospace";
+    // wording for the operating system we are running on
+    in property <string> search-hint;
+    in property <[Tip]> tips;
 
     // presets
     in property <[Preset]> presets;
@@ -96,6 +337,7 @@ export component AppWindow inherits Window {
     // artifact list
     in property <[ArtifactRow]> rows;
     in property <string> selection-summary;
+    in property <bool> can-collect;
     in-out property <string> search;
     in-out property <bool> only-selected;
     in-out property <int> current-key: -1;
@@ -108,18 +350,39 @@ export component AppWindow inherits Window {
     in property <string> detail-text;
     in property <string> detail-sources;
     in property <[string]> detail-refs;
+    in property <bool> detail-checked;
 
-    // run
+    // destination and estimate
     in-out property <string> dest;
     in-out property <string> case-id: "case";
     in-out property <bool> memory;
+    in property <bool> memory-possible: true;
     in property <string> memory-note;
-    in property <string> plan-text: "Pick a preset or artifacts, then press Estimate to compare the size with the free space.";
-    in property <string> warnings;
-    in property <float> progress;
+    in property <[Drive]> drives;
+    in property <bool> estimating;
+    in property <string> need-text;
+    in property <string> free-text;
+    in property <float> need-frac;
+    in property <int> fit: -1;
+    in property <[string]> warnings;
+
+    // run view: 0 = choose, 1 = collecting or finished
+    in-out property <int> view: 0;
     in property <bool> running;
+    // 0 = running, 1 = complete, 2 = complete with errors, 3 = cancelled, 4 = failed
+    in property <int> outcome;
+    in property <string> run-title;
+    in property <string> run-rate;
     in property <string> status;
-    in property <string> log;
+    in property <float> progress;
+    in property <[Step]> steps;
+    in property <[LogLine]> log-lines;
+    in property <string> stat-items: "0";
+    in property <string> stat-size: "0 B";
+    in property <int> stat-warnings;
+    in property <int> stat-errors;
+    in property <string> elapsed;
+    in property <string> out-dir;
 
     callback preset-clicked(int);
     callback more-selected(int);
@@ -131,246 +394,589 @@ export component AppWindow inherits Window {
     callback select-visible(bool);
     callback expand-all(bool);
     callback open-url(string);
-    callback estimate();
+    callback selection-changed();
+    callback refresh-drives();
+    callback drive-picked(string);
     callback plan-ready(PlanResult);
     callback collect();
     callback cancel();
+    callback open-folder();
+    callback back();
+
+    property <color> outcome-tint: root.outcome == 1 ? T.good : (root.outcome == 0 ? T.accent : (root.outcome == 4 ? T.bad : T.warn));
 
     VerticalLayout {
-        padding: 8px;
-        spacing: 6px;
-
-        // ── title bar
-        HorizontalLayout {
-            spacing: 12px;
-            Text { text: "irkit"; font-size: 22px; font-weight: 800; color: #12408a; vertical-alignment: center; }
-            Text { text: root.host-line; vertical-alignment: center; color: #555; }
-            Rectangle { horizontal-stretch: 1; }
-            if !root.elevated: Rectangle {
-                background: #b3261e;
-                border-radius: 4px;
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                    Text { text: "Not running as administrator/root: locked files and memory will fail"; color: white; vertical-alignment: center; font-weight: 600; }
+        // ── top bar
+        Rectangle {
+            height: 42px;
+            background: T.ink;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 10px;
+                spacing: 10px;
+                Text { text: "irkit"; font-size: 19px; font-weight: 800; color: white; vertical-alignment: center; }
+                Text { text: root.version; font-size: 11px; color: #8fa0bf; vertical-alignment: center; }
+                Rectangle { width: 1px; height: 18px; y: (parent.height - self.height) / 2; background: #2c3c5c; }
+                Text { text: root.host-line; color: #c9d3e6; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 24px;
+                    width: priv.preferred-width + 30px;
+                    border-radius: 12px;
+                    background: root.elevated ? #173d2c : T.bad;
+                    Rectangle {
+                        x: 10px;
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 3.5px;
+                        background: root.elevated ? #4ad08a : white;
+                    }
+                    priv := Text {
+                        x: 23px;
+                        text: root.privilege-text;
+                        color: root.elevated ? #bfeed4 : white;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
                 }
             }
         }
 
-        // ── presets
-        HorizontalLayout {
+        VerticalLayout {
+            padding: 10px;
             spacing: 8px;
-            for p[i] in root.presets: PresetCard {
-                horizontal-stretch: 1;
-                title: p.name;
-                summary: p.summary;
-                selected: i == root.preset-index;
-                enabled: !root.running;
-                clicked => { root.preset-clicked(i); }
-            }
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            Text { text: "More presets (KAPE compound targets and others):"; vertical-alignment: center; color: #555; }
-            ComboBox {
-                width: 300px;
-                model: root.more-presets;
-                current-index <=> root.more-index;
-                enabled: !root.running;
-                selected => { root.more-selected(self.current-index); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            Text { text: root.selection-summary; vertical-alignment: center; font-weight: 600; color: #333; }
-        }
 
-        // ── list + details
-        HorizontalLayout {
-            spacing: 10px;
-            vertical-stretch: 1;
+            // ── presets
+            if root.view == 0: HorizontalLayout {
+                spacing: 8px;
+                for p[i] in root.presets: PresetCard {
+                    title: p.name;
+                    summary: p.summary;
+                    memory: p.memory;
+                    selected: i == root.preset-index;
+                    enabled: root.view == 0;
+                    clicked => { root.preset-clicked(i); }
+                }
+                Rectangle {
+                    width: 178px;
+                    border-radius: T.radius;
+                    border-width: 1px;
+                    border-color: root.more-index > 0 ? T.accent : T.line;
+                    background: root.more-index > 0 ? T.accent-soft : T.surface;
+                    VerticalLayout {
+                        padding: 9px;
+                        spacing: 6px;
+                        alignment: start;
+                        Text { text: "More presets"; font-weight: 700; font-size: 13px; color: T.text; }
+                        ComboBox {
+                            model: root.more-presets;
+                            current-index <=> root.more-index;
+                            enabled: root.view == 0;
+                            selected => { root.more-selected(self.current-index); }
+                        }
+                    }
+                }
+            }
 
-            Rectangle {
-                width: 46%;
-                background: white;
-                border-width: 1px;
-                border-color: #d5d9e0;
-                border-radius: 6px;
-                VerticalLayout {
-                    padding: 6px;
-                    spacing: 6px;
-                    HorizontalLayout {
+            // ── choose: list + details
+            if root.view == 0: HorizontalLayout {
+                spacing: 8px;
+                vertical-stretch: 1;
+
+                Card {
+                    width: 45%;
+                    VerticalLayout {
+                        padding: 8px;
                         spacing: 6px;
                         LineEdit {
-                            horizontal-stretch: 1;
-                            placeholder-text: "Search: shellbags, bam, evtx, $mft, anydesk, chrome…";
+                            placeholder-text: root.search-hint;
                             text <=> root.search;
                             edited(t) => { root.search-edited(t); }
                         }
-                        CheckBox {
-                            text: "Selected only";
-                            checked <=> root.only-selected;
-                            toggled => { root.only-selected-changed(self.checked); }
+                        HorizontalLayout {
+                            spacing: 2px;
+                            Text {
+                                text: root.selection-summary;
+                                font-weight: 600;
+                                font-size: 12px;
+                                color: T.text;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            Link {
+                                text: "Selected only";
+                                active: root.only-selected;
+                                clicked => {
+                                    root.only-selected = !root.only-selected;
+                                    root.only-selected-changed(root.only-selected);
+                                }
+                            }
+                            Link { text: "All"; clicked => { root.select-visible(true); } }
+                            Link { text: "None"; clicked => { root.select-visible(false); } }
+                            Link { text: "Expand"; clicked => { root.expand-all(true); } }
+                            Link { text: "Collapse"; clicked => { root.expand-all(false); } }
                         }
+                        Rectangle { height: 1px; background: T.line; }
+                        if root.rows.length == 0: VerticalLayout {
+                            vertical-stretch: 1;
+                            alignment: center;
+                            spacing: 4px;
+                            Text { text: "Nothing matches"; font-weight: 700; color: T.muted; horizontal-alignment: center; }
+                            Text {
+                                text: root.only-selected ? "Turn off \"Selected only\" or clear the search." : "Try another word: a tool name, a file name or a registry key.";
+                                color: T.faint;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.rows.length > 0: ListView {
+                            vertical-stretch: 1;
+                            for row in root.rows: Rectangle {
+                                height: row.header ? 30px : 27px;
+                                border-radius: 5px;
+                                background: row.header ? (rowtouch.has-hover ? #e9edf3 : T.sunken) : (row.key == root.current-key ? T.accent-soft : (rowtouch.has-hover ? #f3f6fa : transparent));
+                                rowtouch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        if (row.header) { root.header-clicked(row.key); } else { root.row-clicked(row.key); }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    padding-left: row.header ? 8px : 30px;
+                                    padding-right: 8px;
+                                    spacing: 8px;
+                                    if row.header: Chevron {
+                                        y: (parent.height - self.height) / 2;
+                                        open: !row.collapsed;
+                                    }
+                                    Check {
+                                        y: (parent.height - self.height) / 2;
+                                        state: row.state;
+                                        toggled(on) => { root.toggle(row.key, on); }
+                                    }
+                                    Text {
+                                        text: row.name;
+                                        font-weight: row.header ? 700 : 400;
+                                        color: row.header ? T.text : (row.key == root.current-key ? T.accent : T.text);
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                    if !row.header && row.badge != "": Badge {
+                                        y: (parent.height - self.height) / 2;
+                                        text: row.badge;
+                                        tint: row.badge == "KAPE" ? #6a3fb5 : (row.badge == "EXE" ? T.bad : T.good);
+                                    }
+                                    if row.size != "": Text {
+                                        text: row.size;
+                                        color: T.muted;
+                                        font-size: 11px;
+                                        vertical-alignment: center;
+                                    }
+                                    if row.header: Text {
+                                        text: row.count;
+                                        color: row.state == 0 ? T.faint : T.accent;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    horizontal-stretch: 1;
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            alignment: start;
+                            if root.current-key < 0: VerticalLayout {
+                                spacing: 12px;
+                                Text { text: "Three steps"; font-size: 17px; font-weight: 700; color: T.text; }
+                                for tip[i] in root.tips: HorizontalLayout {
+                                    spacing: 10px;
+                                    VerticalLayout {
+                                        alignment: start;
+                                        Rectangle {
+                                            width: 22px;
+                                            height: 22px;
+                                            border-radius: 11px;
+                                            background: T.accent-soft;
+                                            Text { text: i + 1; color: T.accent; font-weight: 700; font-size: 12px; }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 2px;
+                                        Text { text: tip.title; font-weight: 700; color: T.text; }
+                                        Text { text: tip.text; wrap: word-wrap; color: T.muted; font-size: 12px; }
+                                    }
+                                }
+                            }
+                            if root.current-key >= 0: HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: root.detail-name;
+                                    font-size: 17px;
+                                    font-weight: 700;
+                                    color: T.text;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                                VerticalLayout {
+                                    alignment: start;
+                                    Link {
+                                        text: root.detail-checked ? "Remove" : "Add to collection";
+                                        active: !root.detail-checked;
+                                        clicked => { root.toggle(root.current-key, !root.detail-checked); }
+                                    }
+                                }
+                            }
+                            if root.current-key >= 0: HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                if root.detail-badge != "": Badge {
+                                    y: (parent.height - self.height) / 2;
+                                    text: root.detail-badge;
+                                    tint: root.detail-badge == "KAPE" ? #6a3fb5 : (root.detail-badge == "EXE" ? T.bad : T.good);
+                                }
+                                Text {
+                                    text: root.detail-id + (root.detail-size != "" ? "   ·   " + root.detail-size : "");
+                                    color: T.faint;
+                                    font-size: 11px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if root.current-key >= 0: Text { text: root.detail-text; wrap: word-wrap; color: T.text; }
+                            if root.current-key >= 0 && root.detail-sources != "": Text {
+                                text: "What is collected";
+                                font-weight: 700;
+                                font-size: 12px;
+                                color: T.muted;
+                            }
+                            if root.current-key >= 0 && root.detail-sources != "": Rectangle {
+                                background: T.sunken;
+                                border-radius: 5px;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    Text {
+                                        text: root.detail-sources;
+                                        font-family: root.mono-font;
+                                        font-size: 11px;
+                                        wrap: word-wrap;
+                                        color: #2b3342;
+                                    }
+                                }
+                            }
+                            if root.current-key >= 0 && root.detail-refs.length > 0: Text {
+                                text: "Read more";
+                                font-weight: 700;
+                                font-size: 12px;
+                                color: T.muted;
+                            }
+                            if root.current-key >= 0: VerticalLayout {
+                                spacing: 2px;
+                                for r in root.detail-refs: TouchArea {
+                                    mouse-cursor: pointer;
+                                    height: 18px;
+                                    clicked => { root.open-url(r); }
+                                    Text {
+                                        text: r;
+                                        color: T.accent;
+                                        font-size: 11px;
+                                        overflow: elide;
+                                        width: parent.width;
+                                        horizontal-alignment: left;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── collecting / finished
+            if root.view == 1: HorizontalLayout {
+                spacing: 8px;
+                vertical-stretch: 1;
+
+                Card {
+                    width: 230px;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 3px;
+                        alignment: start;
+                        Text {
+                            text: "Order of collection";
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: T.faint;
+                            height: 22px;
+                            horizontal-alignment: left;
+                        }
+                        for s in root.steps: StepRow { step: s; }
+                        Rectangle { height: 10px; }
+                        Text {
+                            text: "Saving to";
+                            font-size: 11px;
+                            font-weight: 700;
+                            color: T.faint;
+                            horizontal-alignment: left;
+                        }
+                        Text {
+                            text: root.dest;
+                            font-size: 12px;
+                            color: T.muted;
+                            wrap: char-wrap;
+                            horizontal-alignment: left;
+                        }
+                        Text {
+                            text: "Case: " + root.case-id;
+                            font-size: 12px;
+                            color: T.muted;
+                            horizontal-alignment: left;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                Card {
+                    horizontal-stretch: 1;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: root.run-title;
+                                    font-size: 18px;
+                                    font-weight: 700;
+                                    color: root.outcome == 0 ? T.text : root.outcome-tint;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: root.outcome == 0 ? root.status : root.out-dir;
+                                    font-size: 11px;
+                                    color: T.muted;
+                                    overflow: elide;
+                                }
+                            }
+                            if root.running: Button {
+                                text: "Cancel";
+                                min-width: 100px;
+                                clicked => { root.cancel(); }
+                            }
+                            if !root.running: Button {
+                                text: "Open folder";
+                                primary: true;
+                                clicked => { root.open-folder(); }
+                            }
+                            if !root.running: Button {
+                                text: "New collection";
+                                clicked => { root.back(); }
+                            }
+                        }
+                        Meter { value: root.progress; tint: root.outcome-tint; height: 8px; }
+                        HorizontalLayout {
+                            spacing: 28px;
+                            alignment: start;
+                            Stat { value: root.stat-size; label: "written"; }
+                            Stat { value: root.stat-items; label: "items"; }
+                            Stat { value: root.stat-warnings; label: "warnings"; tint: root.stat-warnings > 0 ? T.warn : T.text; }
+                            Stat { value: root.stat-errors; label: "errors"; tint: root.stat-errors > 0 ? T.bad : T.text; }
+                            Stat { value: root.elapsed; label: "elapsed"; }
+                            if root.run-rate != "": Stat { value: root.run-rate; label: "remaining"; }
+                        }
+                        Rectangle {
+                            // follow the newest line
+                            property <int> lines: root.log-lines.length;
+                            changed lines => {
+                                log-view.content-y = min(0px, log-view.visible-height - self.lines * 19px);
+                            }
+                            vertical-stretch: 1;
+                            background: T.sunken;
+                            border-radius: 5px;
+                            log-view := ListView {
+                                x: 8px;
+                                y: 6px;
+                                width: parent.width - 12px;
+                                height: parent.height - 12px;
+                                for l in root.log-lines: Text {
+                                    height: 19px;
+                                    text: l.text;
+                                    font-family: root.mono-font;
+                                    font-size: 11px;
+                                    font-weight: l.kind == 1 || l.kind == 4 ? 700 : 400;
+                                    color: l.kind == 2 ? T.warn : (l.kind == 3 ? T.bad : (l.kind == 4 ? T.good : (l.kind == 1 ? T.accent : #2b3342)));
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── destination + action
+            if root.view == 0: Card {
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "Save to"; vertical-alignment: center; font-weight: 700; color: T.text; }
+                        LineEdit {
+                            text <=> root.dest;
+                            horizontal-stretch: 1;
+                            enabled: root.view == 0;
+                            edited => { root.selection-changed(); }
+                        }
+                        drives-button := Button {
+                            text: "Drives";
+                            enabled: root.view == 0;
+                            clicked => {
+                                root.refresh-drives();
+                                drives-popup.show();
+                            }
+                        }
+                        Text { text: "Case"; vertical-alignment: center; font-weight: 700; color: T.text; }
+                        LineEdit { text <=> root.case-id; width: 150px; enabled: root.view == 0; }
                     }
                     HorizontalLayout {
-                        spacing: 6px;
-                        Button { text: "Select shown"; enabled: !root.running; clicked => { root.select-visible(true); } }
-                        Button { text: "Clear shown"; enabled: !root.running; clicked => { root.select-visible(false); } }
-                        Rectangle { horizontal-stretch: 1; }
-                        Button { text: "Expand"; clicked => { root.expand-all(true); } }
-                        Button { text: "Collapse"; clicked => { root.expand-all(false); } }
-                    }
-                    ListView {
-                        vertical-stretch: 1;
-                        for row in root.rows: Rectangle {
-                            height: row.header ? 30px : 26px;
-                            background: row.header ? #f0f2f6 : (row.key == root.current-key ? #dde7f5 : (rowtouch.has-hover ? #f6f8fb : transparent));
-                            rowtouch := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => {
-                                    if (row.header) { root.header-clicked(row.key); } else { root.row-clicked(row.key); }
-                                }
+                        spacing: 8px;
+                        if root.memory-possible: Check {
+                            y: (parent.height - self.height) / 2;
+                            state: root.memory ? 1 : 0;
+                            enabled: root.view == 0;
+                            toggled(on) => {
+                                root.memory = on;
+                                root.selection-changed();
                             }
+                        }
+                        if root.memory-possible: Text {
+                            text: "Capture physical memory first";
+                            vertical-alignment: center;
+                            color: T.text;
+                            horizontal-stretch: 1;
+                        }
+                        // where memory cannot be captured, say so instead of offering it
+                        if !root.memory-possible: Text {
+                            text: root.memory-note;
+                            vertical-alignment: center;
+                            color: T.muted;
+                            font-size: 12px;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                    for w in root.warnings: HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            width: 3px;
+                            border-radius: 1.5px;
+                            background: T.warn;
+                        }
+                        Text { text: w; color: T.warn; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 5px;
                             HorizontalLayout {
-                                padding-left: row.header ? 4px : 18px;
-                                padding-right: 8px;
-                                spacing: 6px;
-                                CheckBox {
-                                    checked: row.checked;
-                                    enabled: !root.running;
-                                    toggled => { root.toggle(row.key, self.checked); }
-                                }
-                                if row.header: Text {
-                                    text: (row.collapsed ? "+  " : "−  ") + row.name;
-                                    font-weight: 700;
-                                    color: #6b4700;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                }
-                                if !row.header: Text {
-                                    text: row.name;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
+                                spacing: 8px;
+                                Text {
+                                    text: root.estimating ? "Measuring the selection…" : root.need-text;
+                                    font-weight: 600;
+                                    color: root.fit == 0 && !root.estimating ? T.bad : T.text;
                                     overflow: elide;
-                                    color: row.key == root.current-key ? #12408a : #1d1d1f;
+                                    horizontal-stretch: 1;
                                 }
-                                if !row.header && row.badge != "": Badge {
-                                    y: (parent.height - self.height) / 2;
-                                    text: row.badge;
-                                    tint: row.badge == "KAPE" ? #6a3fb5 : (row.badge == "EXE" ? #b3261e : #1f7a4d);
-                                }
-                                if row.size != "": Text {
-                                    text: row.size;
-                                    color: #666;
-                                    font-size: 11px;
-                                    vertical-alignment: center;
-                                }
-                                if row.header: Text {
-                                    text: row.count;
-                                    color: #666;
-                                    font-size: 11px;
+                                Text {
+                                    text: root.free-text;
+                                    color: T.muted;
+                                    font-size: 12px;
+                                    horizontal-alignment: right;
                                     vertical-alignment: center;
                                 }
                             }
+                            if root.estimating: ProgressIndicator { indeterminate: true; height: 6px; }
+                            if !root.estimating: Meter {
+                                value: root.need-frac;
+                                tint: root.fit == 0 ? T.bad : (root.need-frac > 0.8 ? T.warn : T.good);
+                            }
+                        }
+                        Button {
+                            text: "Collect";
+                            primary: true;
+                            min-width: 120px;
+                            enabled: root.can-collect && root.fit != 0;
+                            clicked => { root.collect(); }
                         }
                     }
                 }
-            }
 
-            Rectangle {
-                horizontal-stretch: 1;
-                background: white;
-                border-width: 1px;
-                border-color: #d5d9e0;
-                border-radius: 6px;
-                ScrollView {
+                drives-popup := PopupWindow {
+                    x: drives-button.x + drives-button.width - self.width + 10px;
+                    y: -self.height - 4px;
+                    width: 380px;
+                    height: max(1, root.drives.length) * 50px + 38px;
+                    Rectangle {
+                        background: T.surface;
+                        border-width: 1px;
+                        border-color: #b9c2d2;
+                        border-radius: T.radius;
+                        drop-shadow-blur: 12px;
+                        drop-shadow-offset-y: 3px;
+                        drop-shadow-color: #00000030;
+                    }
                     VerticalLayout {
-                        padding: 14px;
-                        spacing: 10px;
+                        padding: 6px;
                         alignment: start;
-                        if root.current-key < 0: VerticalLayout {
-                            spacing: 8px;
-                            Text { text: "How to use"; font-size: 17px; font-weight: 700; }
-                            Text {
-                                wrap: word-wrap;
-                                color: #333;
-                                text: "1. Pick a preset above. Basic covers registry (ShellBags, BAM/DAM, UserAssist, ShimCache, USB), event logs and execution evidence. SANS and KAPE triage add the USN journal, browsers, remote-access tools and more. Full adds every executable with MD5/SHA-1/SHA-256/TLSH/ssdeep.\n\n2. Adjust: search for anything (\"anydesk\", \"bam\", \"$mft\") and tick or untick. Click a name to see exactly which files it takes and why they matter.\n\n3. Choose where to write (a USB or network drive, not the system disk) and press Estimate.\n\n4. Collect. Memory goes first, then live state, then files. Everything is hashed into manifest.json.";
-                            }
+                        Text {
+                            text: root.drives.length == 0 ? "No drives found. Type the folder by hand." : "Pick a drive. Evidence goes into its \"evidencias\" folder.";
+                            font-size: 11px;
+                            color: T.faint;
+                            height: 26px;
+                            horizontal-alignment: left;
+                            vertical-alignment: center;
                         }
-                        if root.current-key >= 0: HorizontalLayout {
-                            spacing: 8px;
-                            Text { text: root.detail-name; font-size: 18px; font-weight: 700; wrap: word-wrap; horizontal-stretch: 1; }
-                            if root.detail-badge != "": Badge {
-                                text: root.detail-badge;
-                                tint: root.detail-badge == "KAPE" ? #6a3fb5 : (root.detail-badge == "EXE" ? #b3261e : #1f7a4d);
-                            }
-                        }
-                        if root.current-key >= 0: Text { text: root.detail-id + (root.detail-size != "" ? "   ·   " + root.detail-size : ""); color: #888; font-size: 11px; }
-                        if root.current-key >= 0: Text { text: root.detail-text; wrap: word-wrap; color: #1d1d1f; }
-                        if root.current-key >= 0 && root.detail-sources != "": Text { text: "What is collected"; font-weight: 700; color: #333; }
-                        if root.current-key >= 0 && root.detail-sources != "": Rectangle {
-                            background: #f4f6f9;
-                            border-radius: 4px;
-                            VerticalLayout {
-                                padding: 8px;
-                                Text { text: root.detail-sources; font-family: "monospace"; font-size: 11px; wrap: word-wrap; color: #333; }
-                            }
-                        }
-                        if root.current-key >= 0 && root.detail-refs.length > 0: Text { text: "Read more"; font-weight: 700; color: #333; }
-                        if root.current-key >= 0: VerticalLayout {
-                            spacing: 2px;
-                            for r in root.detail-refs: TouchArea {
+                        for d in root.drives: Rectangle {
+                            height: 50px;
+                            border-radius: 5px;
+                            background: dtouch.has-hover ? T.accent-soft : transparent;
+                            dtouch := TouchArea {
                                 mouse-cursor: pointer;
-                                height: 18px;
-                                clicked => { root.open-url(r); }
-                                Text { text: r; color: #1a4fa0; font-size: 11px; overflow: elide; width: parent.width; horizontal-alignment: left; }
+                                clicked => { root.drive-picked(d.path); }
+                            }
+                            VerticalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                alignment: center;
+                                spacing: 3px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    Text { text: d.label; font-weight: 700; color: T.text; overflow: elide; horizontal-stretch: 1; }
+                                    if d.tag != "": Badge {
+                                        text: d.tag;
+                                        tint: d.tag == "SYSTEM" ? T.bad : T.good;
+                                    }
+                                }
+                                Text { text: d.detail; font-size: 11px; color: T.muted; overflow: elide; }
+                                Meter { value: d.used; height: 3px; tint: d.used > 0.9 ? T.bad : #8fa3c8; }
                             }
                         }
                     }
                 }
-            }
-        }
-
-        // ── destination + run
-        Rectangle {
-            background: white;
-            border-width: 1px;
-            border-color: #d5d9e0;
-            border-radius: 6px;
-            VerticalLayout {
-                padding: 8px;
-                spacing: 6px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: "Save to:"; vertical-alignment: center; font-weight: 600; }
-                    LineEdit { text <=> root.dest; horizontal-stretch: 1; enabled: !root.running; }
-                    Text { text: "Case:"; vertical-alignment: center; font-weight: 600; }
-                    LineEdit { text <=> root.case-id; width: 160px; enabled: !root.running; }
-                    CheckBox { text: "Physical memory first"; checked <=> root.memory; enabled: !root.running; }
-                }
-                if root.memory-note != "": Text { text: root.memory-note; color: #8a5a00; wrap: word-wrap; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: root.plan-text; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
-                    Button { text: "Estimate"; enabled: !root.running; clicked => { root.estimate(); } }
-                    Button { text: "Collect"; primary: true; enabled: !root.running; clicked => { root.collect(); } }
-                    Button { text: "Cancel"; enabled: root.running; clicked => { root.cancel(); } }
-                }
-                if root.warnings != "": Text { text: root.warnings; color: #b3261e; wrap: word-wrap; }
-                if root.running || root.progress > 0: HorizontalLayout {
-                    spacing: 8px;
-                    ProgressIndicator { progress: root.progress; height: 8px; horizontal-stretch: 1; y: (parent.height - self.height) / 2; }
-                    Text { text: root.status; font-size: 11px; color: #555; width: 45%; overflow: elide; }
-                }
-            }
-        }
-        if root.log != "": Rectangle {
-            height: 80px;
-            background: white;
-            border-width: 1px;
-            border-color: #d5d9e0;
-            border-radius: 6px;
-            ScrollView {
-                Text { x: 6px; text: root.log; font-family: "monospace"; font-size: 11px; wrap: word-wrap; }
             }
         }
     }

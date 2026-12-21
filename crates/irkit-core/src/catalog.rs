@@ -180,6 +180,42 @@ pub struct Profile {
     /// One-line summary of what you get, for the preset card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// Card text per operating system (`windows`, `linux`, `macos`), for when
+    /// the general text names things that system does not have.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub os_text: BTreeMap<String, ProfileText>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ProfileText {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// Not a preset card on this system (still usable by id).
+    #[serde(default)]
+    pub hide: bool,
+}
+
+impl Profile {
+    fn text(&self, os: Os) -> Option<&ProfileText> {
+        self.os_text.get(os.as_str())
+    }
+
+    /// Name to show on `os`.
+    pub fn name_for(&self, os: Os) -> &str {
+        self.text(os).and_then(|t| t.name.as_deref()).unwrap_or(&self.name)
+    }
+
+    /// Card summary to show on `os`.
+    pub fn summary_for(&self, os: Os) -> Option<&str> {
+        self.text(os).and_then(|t| t.summary.as_deref()).or(self.summary.as_deref())
+    }
+
+    /// Whether this profile is a preset card on `os`.
+    pub fn featured_on(&self, os: Os) -> bool {
+        self.featured && !self.text(os).is_some_and(|t| t.hide)
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -282,6 +318,15 @@ impl Catalog {
 
     pub fn artifact(&self, id: &str) -> Option<&Artifact> {
         self.artifacts.iter().find(|a| a.id == id)
+    }
+
+    /// Whether a profile collects anything on `os` (a KAPE target does nothing on Linux).
+    pub fn profile_applies(&self, id: &str, os: Os) -> bool {
+        let has_artifacts = self
+            .profile_artifacts(id)
+            .map(|ids| ids.iter().any(|a| self.artifact(a).is_some_and(|a| a.os.contains(&os))))
+            .unwrap_or(false);
+        has_artifacts || (os != Os::Macos && self.profile(id).is_some_and(|p| p.memory))
     }
 
     pub fn profile(&self, id: &str) -> Option<&Profile> {

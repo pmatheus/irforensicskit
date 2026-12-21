@@ -186,6 +186,49 @@ fn system_mounts() -> Vec<PathBuf> {
     }
 }
 
+/// A mounted volume the examiner could write evidence to.
+#[derive(Debug, Clone, Serialize)]
+pub struct Volume {
+    pub mount_point: PathBuf,
+    pub name: String,
+    pub file_system: String,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub removable: bool,
+    pub system: bool,
+}
+
+/// Writable-looking volumes: removable ones first, the system volume last,
+/// larger free space first within each group.
+pub fn volumes() -> Vec<Volume> {
+    const HIDDEN: [&str; 9] =
+        ["/System/Volumes", "/private/var", "/boot", "/snap", "/run", "/sys", "/proc", "/dev", "/var/lib"];
+    let Ok(disks) = Disks::new_with_refreshed_list() else { return Vec::new() };
+    let sys = system_mounts();
+    let mut out: Vec<Volume> = Vec::new();
+    for d in disks.iter() {
+        let mount = d.mount_point();
+        if d.total_space() == 0 || HIDDEN.iter().any(|h| mount.starts_with(h)) {
+            continue;
+        }
+        if out.iter().any(|v| same_path(&v.mount_point, mount)) {
+            continue;
+        }
+        let free = free_space(mount).map_or(d.available_space(), |f| f.min(d.available_space()));
+        out.push(Volume {
+            mount_point: mount.to_path_buf(),
+            name: d.name().to_string_lossy().to_string(),
+            file_system: d.file_system().to_string_lossy().to_string(),
+            total_bytes: d.total_space(),
+            free_bytes: free,
+            removable: d.is_removable(),
+            system: sys.iter().any(|s| same_path(s, mount)),
+        });
+    }
+    out.sort_by_key(|v| (v.system, !v.removable, std::cmp::Reverse(v.free_bytes)));
+    out
+}
+
 pub fn dest_info(dest: &Path) -> DestInfo {
     let resolved = existing_ancestor(dest);
     let disks = Disks::new_with_refreshed_list().ok();

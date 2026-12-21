@@ -48,6 +48,12 @@ profiles:
     name: Memory only
     featured: true
     summary: RAM image + network, DNS cache, sessions, services. Minutes; output the size of RAM.
+    os_text:
+      linux:
+        summary: RAM image (AVML, LiME format) + network, sessions, services, containers. Minutes; output the size of RAM.
+      macos:
+        name: Live state only
+        summary: Processes, network, sessions, services and containers. macOS does not allow RAM capture on a live system. Seconds; a few MB.
     description: |
       Physical memory first, then the volatile state the OS can report: processes
       with command lines, network connections with their owning process, DNS cache,
@@ -62,6 +68,11 @@ profiles:
     name: Basic collection
     featured: true
     summary: Registry, event logs, execution, AI agents/MCP, live network. Usually 200 MB - 2 GB.
+    os_text:
+      linux:
+        summary: Auth and system logs, journal, shell history, SSH, cron, systemd units, AI agents/MCP, DevOps configs, live network.
+      macos:
+        summary: Launch agents and daemons, background items, TCC, quarantine, shell history, SSH, AI agents/MCP, DevOps configs, live network.
     description: |
       The everyday triage set. On Windows: every registry hive (SYSTEM, SOFTWARE, SAM,
       SECURITY, NTUSER.DAT, UsrClass.dat — so ShellBags, BAM/DAM, UserAssist, ShimCache,
@@ -121,6 +132,13 @@ profiles:
     name: SANS triage
     featured: true
     summary: Basic + KAPE !SANS_Triage + ServerTriage + memory. Usually 1 - 5 GB plus RAM.
+    os_text:
+      linux:
+        name: Extended triage
+        summary: Basic + all of /var/log, package history, web server logs, browsers, containers, full AI agent history + memory.
+      macos:
+        name: Extended triage
+        summary: Basic + unified logs, KnowledgeC, FSEvents, browsers and full AI agent history. Can be several GB.
     description: |
       The collection taught in SANS FOR500/FOR508: everything in Basic plus the USN
       journal ($J), browsers, cloud storage and sync clients, remote-access tools
@@ -153,6 +171,10 @@ profiles:
     name: KAPE triage
     featured: true
     summary: KAPE's KapeTriage target + memory. Usually 1 - 4 GB plus RAM.
+    os_text:
+      # KAPE targets are Windows files; elsewhere this is Extended triage again.
+      linux: { hide: true }
+      macos: { hide: true }
     description: |
       The default target of KAPE: registry, event logs, file system metadata ($MFT,
       $J, $LogFile), execution artifacts, browsers, remote-access and antivirus logs,
@@ -204,6 +226,11 @@ profiles:
     name: Full + executables
     featured: true
     summary: SANS triage + every executable hashed (TLSH, ssdeep), user-folder executables copied. Large.
+    os_text:
+      linux:
+        summary: Extended triage + every executable hashed (TLSH, ssdeep); the ones in writable folders are copied. Large.
+      macos:
+        summary: Extended triage + every executable hashed (TLSH, ssdeep); the ones in writable folders are copied. Large.
     description: |
       Everything in SANS triage, plus an inventory of every executable on the system
       with MD5, SHA-1, SHA-256, TLSH and ssdeep, a copy of every executable and
@@ -226,6 +253,8 @@ profiles:
 
   - id: triage
     name: Curated triage + memory
+    os_text:
+      macos: { name: Curated triage }
     description: Memory, then irkit's own curated Windows/Linux/macOS triage list (no KAPE targets).
     memory: true
     include: [basic]
