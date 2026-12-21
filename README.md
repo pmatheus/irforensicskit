@@ -199,9 +199,18 @@ cargo test --workspace
 cargo build --release -p irkit-cli -p irkit-gui
 ```
 
-Cross builds and the USB package are produced by `.github/workflows/build.yml`.
-The Windows legacy binary uses the tier-3 `x86_64-win7-windows-msvc` target
-on nightly with `-Z build-std`.
+Builds and tests run locally; there is no hosted CI. Cross builds:
+
+```bash
+# Windows x64 (CLI/TUI and GUI)
+cargo zigbuild --release --target x86_64-pc-windows-gnu -p irkit-cli -p irkit-gui
+# Linux, fully static CLI/TUI
+cargo zigbuild --release --target x86_64-unknown-linux-musl -p irkit-cli
+```
+
+The Windows 7 / Server 2008 R2 binary uses the tier-3
+`x86_64-win7-windows-msvc` target on nightly with `-Z build-std`.
+`tests/vm/run-windows.sh` runs the Windows checks in Vagrant VMs.
 
 ## License
 
