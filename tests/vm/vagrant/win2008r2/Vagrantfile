@@ -5,7 +5,7 @@ Vagrant.configure("2") do |config|
   config.vm.hostname = "irkit-2008r2"
   config.vm.communicator = "winrm"
   config.vm.synced_folder ".", "/vagrant", disabled: true
-  config.vm.boot_timeout = 900
+  config.vm.boot_timeout = 3000
   config.vm.provider "virtualbox" do |vb|
     vb.name = "irkit-2008r2"
     vb.memory = 4096
