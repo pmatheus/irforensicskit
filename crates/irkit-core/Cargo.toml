@@ -25,6 +25,7 @@ md-5 = "0.10"
 sha1 = "0.10"
 tlsh2 = "1"
 fuzzyhash = "0.2"
+zip = { version = "4.6", default-features = false, features = ["deflate-flate2-zlib-rs", "aes-crypto"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

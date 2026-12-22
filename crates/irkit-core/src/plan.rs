@@ -175,7 +175,7 @@ pub fn build(catalog: &Catalog, sel: &Selection, dest: &Path, exclude: Option<&P
     }
     if !system::full_disk_access() {
         warnings.push(
-            "no Full Disk Access: macOS privacy protection blocks some files even for root (System Settings > Privacy & Security > Full Disk Access: add the terminal or irkit-gui)".into(),
+            "no Full Disk Access: macOS privacy protection blocks some files even for root (System Settings > Privacy & Security > Full Disk Access: add the terminal it is started from, or irkit when it is opened from Finder)".into(),
         );
     }
 

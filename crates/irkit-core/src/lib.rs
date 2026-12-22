@@ -9,10 +9,13 @@ pub mod expand;
 pub mod kape;
 pub mod live;
 pub mod memory;
+pub mod pack;
 pub mod plan;
 pub mod raw;
+pub mod report;
 pub mod shadow;
 pub mod system;
+pub mod verify;
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -41,6 +44,8 @@ pub fn find_resource_dir(name: &str) -> Option<PathBuf> {
             // target/<profile>/ or target/<triple>/<profile>/ in a dev checkout
             candidates.push(dir.join("../..").join(name));
             candidates.push(dir.join("../../..").join(name));
+            // macOS: <stick>/macos/irkit.app/Contents/MacOS/irkit-gui
+            candidates.push(dir.join("../../../..").join(name));
         }
     }
     if let Ok(cwd) = std::env::current_dir() {

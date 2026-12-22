@@ -10,6 +10,7 @@ tests/vm/run-windows.sh stick win2025         # copy exe + artifacts/, rebuild I
 tests/vm/run-windows.sh tests win2025         # CLI, collect+memory, exit codes, E: disk
 TESTS=cli,exit tests/vm/run-windows.sh tests win2025         # subset
 TESTS=vss tests/vm/run-windows.sh tests win2025              # shadow copies (below)
+TESTS=pack tests/vm/run-windows.sh tests win2025             # archive, verify, report (below)
 TESTS=collect DEST='E:\\\\triage' tests/vm/run-windows.sh tests win2025   # collect to E: instead of C:
 tests/vm/run-windows.sh logon win2025         # console logon of irkituser (for the GUI)
 tests/vm/run-windows.sh gui win2025           # start irkit-gui.exe, screenshot
@@ -30,6 +31,26 @@ second shadow copy is taken. The collection (`win.persistence_extra`,
 the deleted profile and the earlier log from the first copy, store no content
 twice, and leave no drive letter behind. The test deletes the two shadow
 copies it created. It writes to `E:\vss`.
+
+## Archive, verify and report test (`TESTS=pack`)
+
+Two collections to `E:\pack` (the test empties `E:\pack`, `E:\triage`,
+`E:\vss` and `E:\ev` first: the second disk is 20 GB).
+
+1. Event logs, system hives and extra persistence, packed without a password
+   and with the folder kept. The folder and the archive must both verify
+   (exit 0); then one byte of an event log is flipped and `verify` must exit
+   1 and name that file. `report.html` is copied to the results.
+2. The SANS triage with the memory image (over 4 GiB, so zip64) and a
+   password. The folder must be gone, the archive must verify with the
+   password, and a wrong or missing password must be refused (exit 1).
+
+The archives are copied to the results folder on the lab and are not pulled
+to the Mac (`*.zip` is excluded): check them there with the Linux binary and
+with `7z t -p<password>`; the test password is in `pw.txt` beside them.
+
+Run it alone. The VM disks are on the same hard disk as the Linux test
+folder, and two packing runs at once made each take four times longer.
 
 ## Lab layout (`/home/user/hd10tb/irkit-test`)
 

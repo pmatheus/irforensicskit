@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/irkit-core", "crates/irkit-cli", "crates/irkit-gui"]
 
 [workspace.package]
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/pmatheus/irforensicskit"
@@ -42,4 +42,16 @@ opt-level = 3
 [profile.release.package.sha1]
 opt-level = 3
 [profile.release.package.md-5]
+opt-level = 3
+
+# Packing a collection deflates, encrypts and authenticates every byte of it.
+[profile.release.package.zlib-rs]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.hmac]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+[profile.release.package.zip]
 opt-level = 3

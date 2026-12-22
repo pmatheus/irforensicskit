@@ -15,7 +15,8 @@
 #   all     build, stick, tests, logon, gui (default)
 #
 # Env: TESTS="cli,collect,exit,second" to run a subset ("vss" is the shadow
-#      copy test, not in the default set); DEST=E:\\out to collect to
+#      copy test and "pack" the archive, verify and report test; neither is
+#      in the default set); DEST=E:\\out to collect to
 #      another folder than C:\\irkit-out; LAB=lab-ts;
 #      BIN=<dir with irkit.exe, irkit-gui.exe> ARTS=<artifacts dir> for the stick step.
 # Requires: the VM is up (`vagrant up` in $LABDIR/vagrant/<vm>), a 20 GB disk
@@ -68,7 +69,7 @@ tests() {
   if [ "${PULL_ALL:-0}" = 1 ]; then
     rsync -a "$LAB:$VAGDIR/results/$LABEL" "$HERE/results/"
   else
-    rsync -a --exclude 'files/' --exclude 'memory/' --exclude 'binaries/' "$LAB:$VAGDIR/results/$LABEL" "$HERE/results/"
+    rsync -a --exclude 'files/' --exclude 'memory/' --exclude 'binaries/' --exclude '*.zip' "$LAB:$VAGDIR/results/$LABEL" "$HERE/results/"
   fi
   echo "results: $HERE/results/$LABEL (summary.json; evidence stays in $LAB:$VAGDIR/results/$LABEL)"
 }

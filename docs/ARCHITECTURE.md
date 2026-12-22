@@ -62,14 +62,46 @@ Modification time and size are not used to skip files: a loaded registry hive
 changes without either moving. The manifest has one `shadow_copies` entry per
 copy with counts and the stored files; the size is not part of the estimate.
 
+## Verify, report and pack
+
+All three work from `manifest.json` as data (`serde_json::Value`), not from
+the collector's types, so they also read a manifest written by another
+version or on another system.
+
+- `verify.rs`: a `Store` is a collection folder or a packed archive. Every
+  file the manifest lists (memory image, live state, files, inventory lists,
+  shadow copies) is read through it and compared by size and SHA-256;
+  `manifest.json` is compared with `manifest.json.sha256`. Files present but
+  not listed are reported, not treated as a failure. A name that differs only
+  in case from the one in the manifest is the same file: Windows creates
+  `appcompat` once and the manifest can also say `AppCompat`, which would
+  otherwise look missing inside an archive or on a case-sensitive file system.
+- `report.rs`: `report.html` is rendered from the manifest at the end of
+  `collect::run` and again by `irkit report`. One file, inline CSS, no
+  scripts, everything that came from the machine escaped.
+- `pack.rs`: writes `<folder>.zip.part` (deflate level 1, zip64 where
+  needed, AES-256 when a password is given), verifies it through the same
+  `Store` code as `irkit verify`, renames it, and only then removes the
+  folder. With a password the plain files are zeroed first and the zeros
+  flushed once for all files (one flush per file costs a disk round trip
+  each). Inside `collect::run` packing is the last phase: `events.ndjson` is
+  closed with the collection's own `finished` line before it goes into the
+  archive, and the caller gets a single `finished` event that points at the
+  archive.
+
+The password never travels on a command line (the collection records
+command lines): a prompt, a file, or `IRKIT_PASSWORD`.
+
 ## Roadmap
 
 1. Raw NTFS reader (crate `ntfs`) to copy locked files: registry hives in use,
    `$MFT`, `$LogFile`, `$UsnJrnl:$J`, pagefile/hiberfil on request.
 2. Network connections and logged-on sessions as live collectors (native APIs).
 3. Windows GUI: offer "restart as administrator" when not elevated.
-4. Output options: single zip64 container, optional encryption to a public key
-   (age), streaming to an SMB share or S3-compatible bucket.
+4. Output options: the single archive with a password exists (see above);
+   still open are encryption to a public key (age), writing straight into the
+   archive so the plain files never reach the destination, and streaming to
+   an SMB share or S3-compatible bucket.
 5. Verify the output layout loads in `dissect.target` and mirror its expectations.
 6. Test matrix on real hosts: Server 2008 R2/2012 R2/2016/2022 (with and without
    GPU, over RDP), Windows 11 with HVCI, RHEL 7/9, Ubuntu 20.04/24.04, macOS

@@ -226,6 +226,9 @@ fn fit_to_screen(_ui: &AppWindow) {}
 
 
 fn open_folder(path: &str) {
+    // a packed collection is a file: show the folder it is in
+    let p = std::path::Path::new(path);
+    let path = if p.is_file() { p.parent().unwrap_or(p) } else { p };
     #[cfg(windows)]
     let r = std::process::Command::new("explorer").arg(path).spawn();
     #[cfg(target_os = "macos")]
@@ -296,12 +299,13 @@ thread_local! {
     static RUN: RefCell<RunState> = RefCell::new(RunState::default());
 }
 
-const STEPS: [(&str, &str, &str); 5] = [
+const STEPS: [(&str, &str, &str); 6] = [
     ("memory", "Physical memory", "Capturing physical memory"),
     ("live", "Live state", "Recording live state"),
     ("files", "Files", "Copying files"),
     ("shadow", "Shadow copies", "Comparing shadow copies"),
     ("binaries", "Executables", "Hashing executables"),
+    ("pack", "Archive", "Closing into one archive"),
 ];
 
 fn set_step(ui: &AppWindow, index: usize, state: i32, detail: &str) {
@@ -408,6 +412,7 @@ fn apply_update(ui: &AppWindow, u: Update) {
             };
             ui.set_outcome(outcome);
             ui.set_run_title(title.into());
+            ui.set_has_report(std::path::Path::new(&f.out_dir).join("report.html").is_file());
             ui.set_out_dir(f.out_dir.into());
             ui.set_stat_items(count(f.items).into());
             ui.set_stat_size(system::human_bytes(f.bytes).into());
@@ -932,6 +937,15 @@ fn main() -> Result<()> {
         }
     });
 
+    ui.on_open_report({
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                open_folder(&format!("{}", std::path::Path::new(ui.get_out_dir().as_str()).join("report.html").display()));
+            }
+        }
+    });
+
     ui.on_back({
         let weak = ui.as_weak();
         let schedule = schedule_estimate.clone();
@@ -979,7 +993,15 @@ fn main() -> Result<()> {
                 has(&|a| !a.sources.is_empty()),
                 has(&|a| a.shadow_copies),
                 has(&|a| a.scan.is_some()),
+                ui.get_pack(),
             ];
+            let pack = ui.get_pack().then(|| irkit_core::pack::PackOptions {
+                password: Some(ui.get_pack_password().to_string()).filter(|p| !p.is_empty()),
+                keep_folder: false,
+            });
+            // the password stays in this run only, not in the window
+            ui.set_pack_password("".into());
+            ui.set_pack_password_again("".into());
             let shown: Vec<usize> = (0..STEPS.len()).filter(|&i| wanted[i]).collect();
             ui.set_steps(ModelRc::from(Rc::new(VecModel::from(
                 shown.iter().map(|&i| Step { name: STEPS[i].1.into(), detail: "".into(), state: 0 }).collect::<Vec<_>>(),
@@ -1003,11 +1025,12 @@ fn main() -> Result<()> {
             ui.set_stat_errors(0);
             ui.set_elapsed("0 s".into());
             ui.set_out_dir("".into());
+            ui.set_has_report(false);
             cancel.store(false, Ordering::Relaxed);
             ui.set_running(true);
             ui.set_view(1);
 
-            let opts = CollectOptions { dest: dest.clone(), case: ui.get_case_id().to_string(), examiner: None, tools_dir: tools.clone() };
+            let opts = CollectOptions { dest: dest.clone(), case: ui.get_case_id().to_string(), examiner: None, tools_dir: tools.clone(), pack };
             let cat = (*cat).clone();
             let cancel = cancel.clone();
             let weak = weak.clone();
@@ -1072,15 +1095,19 @@ fn main() -> Result<()> {
                         }
                         Event::Finished { output_dir, files, errors: total_errors, bytes, cancelled } => {
                             errors = *total_errors;
+                            let result = if output_dir.is_file() {
+                                format!("Archive: {}", output_dir.display())
+                            } else {
+                                format!("Manifest: {}", output_dir.join("manifest.json").display())
+                            };
                             pending.lines.push((
                                 if *cancelled || *total_errors > 0 { 2 } else { 4 },
                                 format!(
-                                    "{}: {} items, {}, {} errors. Manifest: {}",
+                                    "{}: {} items, {}, {} errors. {result}",
                                     if *cancelled { "Cancelled" } else { "Done" },
                                     count(*files),
                                     system::human_bytes(*bytes),
                                     count(*total_errors),
-                                    output_dir.join("manifest.json").display()
                                 ),
                             ));
                             pending.finished = Some(Finished {

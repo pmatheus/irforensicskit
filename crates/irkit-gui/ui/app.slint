@@ -359,6 +359,11 @@ export component AppWindow inherits Window {
     in-out property <string> dest;
     in-out property <string> case-id: "case";
     in-out property <bool> memory;
+    // close the collection into one zip; a password encrypts it
+    in-out property <bool> pack;
+    in-out property <string> pack-password;
+    in-out property <string> pack-password-again;
+    property <bool> pack-ready: !root.pack || root.pack-password == root.pack-password-again;
     in property <bool> memory-possible: true;
     in property <string> memory-note;
     in property <[Drive]> drives;
@@ -386,6 +391,8 @@ export component AppWindow inherits Window {
     in property <int> stat-errors;
     in property <string> elapsed;
     in property <string> out-dir;
+    // the result is a folder with report.html in it (not a packed archive)
+    in property <bool> has-report;
 
     callback preset-clicked(int);
     callback more-selected(int);
@@ -404,6 +411,7 @@ export component AppWindow inherits Window {
     callback collect();
     callback cancel();
     callback open-folder();
+    callback open-report();
     callback back();
 
     property <color> outcome-tint: root.outcome == 1 ? T.good : (root.outcome == 0 ? T.accent : (root.outcome == 4 ? T.bad : T.warn));
@@ -777,9 +785,14 @@ export component AppWindow inherits Window {
                                 min-width: 100px;
                                 clicked => { root.cancel(); }
                             }
+                            if !root.running && root.has-report: Button {
+                                text: "Open report";
+                                primary: true;
+                                clicked => { root.open-report(); }
+                            }
                             if !root.running: Button {
                                 text: "Open folder";
-                                primary: true;
+                                primary: !root.has-report;
                                 clicked => { root.open-folder(); }
                             }
                             if !root.running: Button {
@@ -880,6 +893,47 @@ export component AppWindow inherits Window {
                             horizontal-stretch: 1;
                         }
                     }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        height: 30px;
+                        Check {
+                            y: (parent.height - self.height) / 2;
+                            state: root.pack ? 1 : 0;
+                            enabled: root.view == 0;
+                            toggled(on) => { root.pack = on; }
+                        }
+                        Text {
+                            text: "Close into one .zip file";
+                            vertical-alignment: center;
+                            color: T.text;
+                        }
+                        if root.pack: Text {
+                            text: "Password";
+                            vertical-alignment: center;
+                            font-weight: 700;
+                            color: T.text;
+                        }
+                        if root.pack: LineEdit {
+                            text <=> root.pack-password;
+                            input-type: password;
+                            placeholder-text: "empty: not encrypted";
+                            width: 190px;
+                        }
+                        if root.pack: LineEdit {
+                            text <=> root.pack-password-again;
+                            input-type: password;
+                            placeholder-text: "again";
+                            width: 150px;
+                        }
+                        Text {
+                            text: !root.pack ? "" : !root.pack-ready ? "The two passwords are different" : root.pack-password == "" ? "Compressed, anyone can open it" : "AES-256; the plain copies are overwritten and removed";
+                            vertical-alignment: center;
+                            color: root.pack && !root.pack-ready ? T.bad : T.muted;
+                            font-size: 12px;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
                     for w in root.warnings: HorizontalLayout {
                         spacing: 8px;
                         Rectangle {
@@ -922,7 +976,7 @@ export component AppWindow inherits Window {
                             text: "Collect";
                             primary: true;
                             min-width: 120px;
-                            enabled: root.can-collect && root.fit != 0;
+                            enabled: root.can-collect && root.fit != 0 && root.pack-ready;
                             clicked => { root.collect(); }
                         }
                     }

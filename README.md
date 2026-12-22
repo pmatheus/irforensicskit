@@ -86,12 +86,29 @@ NTFS stick.
   checked against what is left; files that do not fit are skipped and
   recorded, keeping 2 GiB free on the system disk and 64 MiB elsewhere.
 
+- **A report to read**: every collection ends with `report.html`, one page
+  with the case, the machine, what was collected per item, the memory image
+  and its hash, shadow copies, and every item that was not collected with the
+  reason. It is built from the manifest and has no scripts or outside links.
+- **Check it later**: `irkit verify` reads a collection again, on any of the
+  three systems, and compares every file with the manifest (size and
+  SHA-256) and the manifest with its recorded hash. It names what is missing,
+  different, or present but not listed.
+- **One file, with a password**: `--pack` closes the collection into a single
+  zip; `--encrypt` protects it with AES-256, so a lost stick does not hand
+  over the hives, `NTDS.dit` and the memory image. The archive is read back
+  and checked against the manifest before the folder is removed. 7-Zip and
+  other tools that read AES zip open it; so does `irkit verify`.
+
 > Status: early development; expect rough edges. Tested on Windows 11 25H2
 > and Windows Server 2025 (SANS triage with memory, 0 errors), Arch Linux
 > (SANS with the executable inventory), macOS 27, and the legacy binary on
 > Windows Server 2012 R2 and 2008 R2 SP1 (Basic with memory, 0 errors).
 > Shadow copy collection was run on Windows Server 2025, 2012 R2 and 2008 R2
 > (a deleted file and a cleared event log recovered from the earlier copy).
+> Encrypted archives with the memory image (over 4 GiB) were made on Windows
+> Server 2025, 2012 R2 and 2008 R2 and on Linux, verified with the password
+> there, and the Windows Server 2025 one also on Linux and with 7-Zip.
 > Windows 7 has the same kernel as 2008 R2 (6.1.7601) and uses the same
 > binary, but it has not been run on Windows 7 itself yet.
 
@@ -103,7 +120,9 @@ irkit-usb/
   windows-legacy/irkit.exe            Windows 7 / 2008 R2 / 2012 R2 (CLI, TUI)
   linux/irkit, irkit-aarch64          static, any distribution
   linux/irkit-gui                     glibc 2.17+
-  macos/irkit, irkit-gui              universal binary
+  macos/irkit                         universal binary (CLI, TUI)
+  macos/irkit.app                     the window, as an application
+  macos/irkit-gui                     starts irkit.app from a terminal (sudo)
   artifacts/                          YAML definitions (edit or add your own)
   tools/windows/winpmem_mini_*.exe    memory, Windows
   tools/linux/avml                    memory, Linux
@@ -126,6 +145,9 @@ irkit collect -p sans -d E:\evidence --case IR-2026-014 --examiner "Name" -y
 irkit collect -p basic -a win.executables.hashes -d E:\evidence -y
 irkit collect -p sans --vss -d E:\evidence -y # plus earlier versions from shadow copies
 irkit collect -a live.processes,win.evtx --memory -d /mnt/usb -y --json
+irkit collect -p sans -d E:\evidence -y --encrypt   # one AES-256 zip; asks for the password
+irkit verify E:\evidence\IR-2026-014_PC01_20261221T101500Z      # folder or .zip
+irkit pack E:\evidence\IR-2026-014_PC01_20261221T101500Z --encrypt
 irkit                                        # terminal UI
 ```
 
@@ -145,6 +167,7 @@ Output:
   binaries/store/<sha256[..2]>/<sha256>     executable copies, when chosen
   events.ndjson
   manifest.json, manifest.json.sha256
+  report.html                               the manifest as a page to read and print
 ```
 
 Order of collection follows volatility: memory, then live state, then files,
@@ -156,6 +179,46 @@ Up to four live commands run at a time and up to four files are copied at a
 time (files of 64 MiB or more go one by one); the manifest keeps the order of
 the plan either way. The memory image is hashed while the rest is collected.
 `IRKIT_WORKERS=1` makes it strictly one at a time, for a fragile host.
+
+## After the collection: verify, report, pack
+
+```bash
+irkit verify <folder or .zip>      # exit 0 only if every listed file matches the manifest
+irkit verify <folder> --json       # the same as data: missing, different, unlisted
+irkit report <folder>              # write report.html again from the manifest
+irkit pack <folder>                # <folder>.zip, compressed, folder removed
+irkit pack <folder> --encrypt      # the same with AES-256
+```
+
+`verify` works on the folder or on the packed archive, on any system: a
+collection made on Windows can be checked on a Linux or macOS workstation.
+Write down the SHA-256 of `manifest.json` (the report shows it): the manifest
+vouches for the files, and that hash vouches for the manifest.
+
+`collect --pack` and `collect --encrypt` pack as the last step; the window
+has the same option ("Close into one .zip file", with a password); after a
+run from the terminal UI, use `irkit pack`. How it behaves:
+
+- **Password**: asked for twice in a terminal, or read from `--password-file`
+  (first line) or the `IRKIT_PASSWORD` variable. It is never a command-line
+  argument: the collection records the command lines of running processes.
+- **Nothing is deleted before it is proven**: the archive is written, read
+  back, and every file compared with the manifest. Only then is the folder
+  removed (`--keep-folder` keeps it). If the check fails, the archive is
+  discarded and the folder stays.
+- **Space**: the archive is written beside the folder, so packing needs free
+  space for it; irkit refuses to pack, and keeps the folder, when the
+  destination could not hold it.
+- **The plain copies**: with a password, the files of the folder are
+  overwritten with zeros before they are deleted. On hard disks that removes
+  them; on flash media (USB sticks, SSDs) the controller may keep old blocks,
+  so treat it as best effort and use an encrypted stick (BitLocker To Go,
+  LUKS, APFS encrypted) when the evidence must never touch the stick in the
+  clear.
+- **Format**: zip with AES-256 (WinZip AE-2), files over 4 GiB included.
+  File names are readable without the password; contents are not. The key is
+  derived from the password with the format's PBKDF2 (1,000 rounds): use a
+  long passphrase.
 
 ## Memory
 
@@ -262,7 +325,10 @@ built over SSH on an x86_64 Linux host (`LINUX_GUI_HOST`).
 The Windows 7 / Server 2008 R2 / 2012 R2 binary (CLI and TUI) uses the
 tier-3 `x86_64-win7-windows-gnu` target on nightly with `-Z build-std`. It
 needs the Universal C Runtime (KB2999226, installed by Windows Update).
-The Windows executables get their icon and version details from
+`scripts/macos-app.sh` wraps the macOS window in `irkit.app` (icon, a name
+for Full Disk Access; signed ad hoc, not notarized, so a downloaded copy has
+to be allowed in System Settings > Privacy & Security like the other
+binaries). The Windows executables get their icon and version details from
 `build-support/winres.rs`, compiled with `zig rc` (see `assets/icon/`).
 `tests/vm/run-windows.sh` runs the Windows checks in Vagrant VMs.
 

@@ -79,10 +79,16 @@ if [ -f "$T/x86_64-unknown-linux-gnu/release/irkit-gui" ] && [ "$host" != none ]
 else
   echo "warning: linux/irkit-gui not included" >&2
 fi
-for b in irkit irkit-gui; do
-  lipo -create -output "$out/macos/$b" \
-    "$T/aarch64-apple-darwin/release/$b" "$T/x86_64-apple-darwin/release/$b"
-done
+lipo -create -output "$out/macos/irkit" \
+  "$T/aarch64-apple-darwin/release/irkit" "$T/x86_64-apple-darwin/release/irkit"
+# The window is an application (icon in the Dock, a name for Full Disk
+# Access); `macos/irkit-gui` stays as the way to start it from a terminal.
+lipo -create -output "$T/irkit-gui-universal" \
+  "$T/aarch64-apple-darwin/release/irkit-gui" "$T/x86_64-apple-darwin/release/irkit-gui"
+scripts/macos-app.sh "$T/irkit-gui-universal" "$out/macos" >/dev/null
+rm -f "$T/irkit-gui-universal"
+printf '%s\n' '#!/bin/sh' '# Start the irkit window (use sudo for a full collection).' \
+  'exec "$(dirname "$0")/irkit.app/Contents/MacOS/irkit-gui" "$@"' > "$out/macos/irkit-gui"
 chmod +x "$out"/linux/* "$out"/macos/*
 cp -R tools/windows tools/linux tools/SHA256SUMS "$out/tools/"
 rm -f "$out"/tools/*/README.md

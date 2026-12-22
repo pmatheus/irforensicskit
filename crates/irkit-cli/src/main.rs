@@ -70,6 +70,30 @@ enum Cmd {
         /// Start even if the plan says the destination is too small.
         #[arg(long)]
         ignore_space: bool,
+        #[command(flatten)]
+        pack: PackArgs,
+    },
+    /// Re-read a collection (folder or packed archive) and compare every
+    /// file with the manifest. Exit code 0 only when nothing is missing or different.
+    Verify {
+        /// The collection folder, or the `.zip` made by `--pack` / `irkit pack`.
+        path: PathBuf,
+        /// File whose first line is the password of an encrypted archive.
+        #[arg(long, value_name = "FILE")]
+        password_file: Option<PathBuf>,
+    },
+    /// Close a collection folder into one zip archive, checked against the
+    /// manifest before the folder is removed.
+    Pack {
+        /// The collection folder.
+        dir: PathBuf,
+        #[command(flatten)]
+        pack: PackArgs,
+    },
+    /// Write `report.html` again from the manifest of a collection folder.
+    Report {
+        /// The collection folder.
+        dir: PathBuf,
     },
     /// Interactive terminal UI (works over SSH and on Server Core).
     Tui,
@@ -80,6 +104,75 @@ enum Cmd {
         #[arg(long, default_value = "artifacts/windows/kapefiles.yaml")]
         out: PathBuf,
     },
+}
+
+#[derive(Args, Clone, Default)]
+struct PackArgs {
+    /// Close the collection into one zip archive (`<folder>.zip`) and remove the folder.
+    #[arg(long)]
+    pack: bool,
+    /// Pack and encrypt with AES-256. The password comes from --password-file,
+    /// the IRKIT_PASSWORD environment variable, or a prompt: never from the
+    /// command line, which the collection itself records.
+    #[arg(long)]
+    encrypt: bool,
+    /// File whose first line is the password (implies --encrypt).
+    #[arg(long, value_name = "FILE")]
+    password_file: Option<PathBuf>,
+    /// Keep the folder beside the archive.
+    #[arg(long)]
+    keep_folder: bool,
+}
+
+impl PackArgs {
+    fn wanted(&self) -> bool {
+        self.pack || self.encrypt || self.password_file.is_some()
+    }
+
+    /// `None` when no archive was asked for. The password is settled here,
+    /// before anything is collected.
+    fn options(&self) -> Result<Option<irkit_core::pack::PackOptions>> {
+        if !self.wanted() {
+            return Ok(None);
+        }
+        let password = if self.encrypt || self.password_file.is_some() {
+            Some(password(self.password_file.as_deref(), true)?.context(
+                "--encrypt needs a password: use --password-file, set IRKIT_PASSWORD, or run in a terminal to be asked",
+            )?)
+        } else {
+            None
+        };
+        Ok(Some(irkit_core::pack::PackOptions { password, keep_folder: self.keep_folder }))
+    }
+}
+
+/// The password for an archive: a file, the environment, or a prompt without
+/// echo when there is a terminal. `confirm` asks twice (for a new archive).
+fn password(file: Option<&std::path::Path>, confirm: bool) -> Result<Option<String>> {
+    if let Some(f) = file {
+        let text = std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?;
+        let line = text.lines().next().unwrap_or("").trim_end_matches('\r').to_string();
+        if line.is_empty() {
+            bail!("{} has no password on its first line", f.display());
+        }
+        return Ok(Some(line));
+    }
+    if let Ok(p) = std::env::var("IRKIT_PASSWORD") {
+        if !p.is_empty() {
+            return Ok(Some(p));
+        }
+    }
+    if !irkit_core::system::interactive_console() {
+        return Ok(None);
+    }
+    let first = rpassword::prompt_password("Archive password: ")?;
+    if first.is_empty() {
+        return Ok(None);
+    }
+    if confirm && rpassword::prompt_password("Again: ")? != first {
+        bail!("the two passwords are different");
+    }
+    Ok(Some(first))
 }
 
 #[derive(Args, Clone)]
@@ -216,9 +309,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(if p.fits == Some(false) { ExitCode::Refused } else { ExitCode::Ok })
         }
-        Some(Cmd::Collect { sel, case, examiner, yes, ignore_space }) => {
+        Some(Cmd::Collect { sel, case, examiner, yes, ignore_space, pack }) => {
             let cat = load_catalog(&cli)?;
             let (selection, dest) = resolve(&cat, &sel)?;
+            let pack = match pack.options() {
+                Ok(p) => p,
+                Err(e) => {
+                    eprintln!("refusing: {e:#}");
+                    return Ok(ExitCode::Refused);
+                }
+            };
             if selection.artifacts.is_empty() && !selection.memory {
                 eprintln!("nothing selected");
                 return Ok(ExitCode::Refused);
@@ -226,6 +326,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let p = plan::build(&cat, &selection, &dest, None);
             if !cli.json {
                 print_plan(&p);
+                if pack.is_some() {
+                    println!("  ! packing needs free space for the archive too: up to the size of the collection again");
+                }
             }
             if p.fits == Some(false) && !ignore_space {
                 eprintln!("refusing: destination too small (use --ignore-space to try anyway)");
@@ -244,7 +347,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     return Ok(ExitCode::Refused);
                 }
             }
-            let opts = CollectOptions { dest, case, examiner, tools_dir: tools_dir(&cli) };
+            let opts = CollectOptions { dest, case, examiner, tools_dir: tools_dir(&cli), pack };
             let cancel = AtomicBool::new(false);
             let json = cli.json;
             let mut result = (0usize, false);
@@ -263,6 +366,65 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 (0, _) => ExitCode::Ok,
                 _ => ExitCode::PartialErrors,
             })
+        }
+        Some(Cmd::Verify { path, password_file }) => {
+            use irkit_core::verify::{self, Store};
+            // An archive that is not encrypted opens without a password; the
+            // prompt only appears when one is really needed.
+            let mut store = match Store::open(&path, None) {
+                Ok(s) => s,
+                Err(e) if format!("{e:#}").contains("password is needed") => {
+                    let pw = password(password_file.as_deref(), false)?
+                        .context("the archive is encrypted: use --password-file, IRKIT_PASSWORD, or a terminal")?;
+                    Store::open(&path, Some(&pw))?
+                }
+                Err(e) => return Err(e),
+            };
+            let json = cli.json;
+            let mut last = std::time::Instant::now();
+            let v = verify::verify(&mut store, &path, |done, total, name| {
+                if !json && !name.is_empty() && last.elapsed().as_millis() >= 500 {
+                    last = std::time::Instant::now();
+                    let pct = (done * 100).checked_div(total).unwrap_or(0);
+                    eprint!("\r  {pct:>3}%  {:<60.60}", name);
+                    let _ = std::io::stderr().flush();
+                }
+            })?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "passed": v.passed(), "result": v }))?);
+            } else {
+                eprint!("\r{:<70}\r", "");
+                print_verification(&v);
+            }
+            Ok(if v.passed() { ExitCode::Ok } else { ExitCode::Failure })
+        }
+        Some(Cmd::Pack { dir, pack }) => {
+            let opts = pack.options()?.unwrap_or_default();
+            let json = cli.json;
+            let cancel = AtomicBool::new(false);
+            let packed = irkit_core::pack::pack(&dir, &opts, &cancel, &mut |e| {
+                if json {
+                    println!("{}", serde_json::to_string(e).unwrap_or_default());
+                } else {
+                    print_event(e);
+                }
+            })?;
+            if !json {
+                println!("{}", packed.archive.display());
+            }
+            Ok(ExitCode::Ok)
+        }
+        Some(Cmd::Report { dir }) => {
+            let mut store = irkit_core::verify::Store::open(&dir, None)?;
+            if store.is_archive() {
+                bail!("{} is an archive: the report is already inside it", dir.display());
+            }
+            let (manifest, sha) = store.manifest()?;
+            let out = dir.join("report.html");
+            std::fs::write(&out, irkit_core::report::render(&manifest, &sha))
+                .with_context(|| format!("writing {}", out.display()))?;
+            println!("{}", out.display());
+            Ok(ExitCode::Ok)
         }
         Some(Cmd::ImportKape { targets, out }) => {
             let imp = irkit_core::kape::import_dir(&targets)?;
@@ -322,6 +484,45 @@ fn print_plan(p: &irkit_core::Plan) {
     for w in &p.warnings {
         println!("  ! {w}");
     }
+}
+
+fn print_verification(v: &irkit_core::verify::Verification) {
+    let h = system::human_bytes;
+    println!("{} ({})", v.source, if v.archive { "packed archive" } else { "folder" });
+    println!("  manifest.json  sha256 {}", v.manifest_sha256);
+    match v.manifest_ok {
+        Some(true) => println!("  manifest       matches manifest.json.sha256"),
+        Some(false) => println!("  manifest       DIFFERENT from manifest.json.sha256"),
+        None => println!("  manifest       manifest.json.sha256 is MISSING: the manifest cannot be confirmed"),
+    }
+    println!("  files          {} of {} match the manifest ({})", v.ok, v.listed, h(v.bytes));
+    if v.not_collected > 0 {
+        println!("  not collected  {} entries recorded as failed when collecting (reasons in the manifest)", v.not_collected);
+    }
+    let show = |title: &str, items: &[String]| {
+        if items.is_empty() {
+            return;
+        }
+        println!("  {title}: {}", items.len());
+        for i in items.iter().take(20) {
+            println!("    {i}");
+        }
+        if items.len() > 20 {
+            println!("    ... {} more (use --json for all)", items.len() - 20);
+        }
+    };
+    show("MISSING", &v.missing);
+    let changed: Vec<String> = v
+        .changed
+        .iter()
+        .map(|c| format!("{} ({} bytes, expected {}; sha256 {})", c.path, c.found_size, c.expected_size, c.found_sha256))
+        .collect();
+    show("DIFFERENT", &changed);
+    let unreadable: Vec<String> = v.unreadable.iter().map(|(p, e)| format!("{p}: {e}")).collect();
+    show("UNREADABLE", &unreadable);
+    show("stored without a hash (size checked only)", &v.no_hash);
+    show("not listed in the manifest", &v.unlisted);
+    println!("{}", if v.passed() { "OK: the collection matches its manifest" } else { "FAILED: the collection does not match its manifest" });
 }
 
 fn print_event(e: &Event) {

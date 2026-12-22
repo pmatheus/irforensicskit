@@ -79,6 +79,26 @@ Write-Output "physical RAM: $ram"
 Show 'errors'
 Get-Content "$dir\events.ndjson" | Where-Object { $_ -match '"event":"(error|warning)"' } | Select-Object -First 15
 
+# The folder just collected (memory image included) must match its manifest;
+# then it is closed into an encrypted archive, which must verify with the
+# password only and leave no folder behind.
+Show 'verify, report, pack'
+Write-Output "report=$(Test-Path "$dir\report.html") bytes=$((Get-Item "$dir\report.html").Length)"
+Invoke-Irkit "verify $dir" 3
+Write-Output "verify_folder_exit=$code"
+Set-Content C:\irkit-pw.txt 'legacy-test-password' -Encoding ASCII
+Set-Content C:\irkit-pw-wrong.txt 'something-else' -Encoding ASCII
+$t0 = Get-Date
+Invoke-Irkit "pack $dir --password-file C:\irkit-pw.txt" 3
+Write-Output ("pack_exit=$code seconds={0:N0} folder_left=$(Test-Path $dir)" -f ((Get-Date) - $t0).TotalSeconds)
+$zip = "$dir.zip"
+Write-Output "zip_bytes=$((Get-Item $zip).Length)"
+Invoke-Irkit "verify $zip --password-file C:\irkit-pw.txt" 3
+Write-Output "verify_zip_exit=$code"
+Invoke-Irkit "verify $zip --password-file C:\irkit-pw-wrong.txt" 2
+Write-Output "verify_wrong_password_exit=$code"
+Remove-Item $zip, C:\irkit-pw.txt, C:\irkit-pw-wrong.txt -Force
+
 # An intruder's clean-up with a shadow copy on each side of it (see NOTES.md).
 Show 'shadow copies'
 $mark = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\profile.ps1"

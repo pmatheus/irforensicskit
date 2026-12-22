@@ -203,7 +203,7 @@ impl App {
         }
         let (tx, rx) = mpsc::channel();
         let cat = self.cat.clone();
-        let opts = CollectOptions { dest, case: self.case.clone(), examiner: None, tools_dir: self.tools.clone() };
+        let opts = CollectOptions { dest, case: self.case.clone(), examiner: None, tools_dir: self.tools.clone(), pack: None };
         let cancel = self.cancel.clone();
         self.progress = (0, p.total_bytes);
         self.phase = "starting".into();

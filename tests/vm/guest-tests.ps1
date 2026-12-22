@@ -5,7 +5,7 @@
 
   -Stick     drive or folder holding windows\irkit.exe, artifacts\, tools\
   -Results   where to write results (C:\vagrant\results\<label>)
-  -Tests     subset to run: cli,collect,exit,second,vss,user (default: the first four)
+  -Tests     subset to run: cli,collect,exit,second,vss,pack,user (default: the first four)
 #>
 param(
   [string]$Stick = 'D:\',
@@ -204,6 +204,50 @@ if ($Tests -contains 'vss') {
   foreach ($c in $created) {
     if ($c.ShadowID) { Get-WmiObject Win32_ShadowCopy | Where-Object { $_.ID -eq $c.ShadowID } | ForEach-Object { $_.Delete() } }
   }
+}
+if ($Tests -contains 'pack') {
+  # 1. A small collection packed without a password, folder kept: the folder
+  #    and the archive both verify; a changed file and a missing file are named.
+  $packDest = 'E:\pack'
+  foreach ($d in $packDest, 'E:\triage', 'E:\vss', 'E:\ev') { if (Test-Path $d) { Remove-Item $d -Recurse -Force } }
+  New-Item -ItemType Directory -Force $packDest | Out-Null
+  $r = Invoke-Irkit 'pack-small' @('collect', '-a', 'win.evtx,kape.registryhivessystem,win.persistence_extra', '-d', $packDest, '--case', 'WIN-PACK', '-y', '--json', '--pack', '--keep-folder') 1800
+  $folder = Get-ChildItem $packDest -Directory | Select-Object -First 1
+  $zip = Get-ChildItem $packDest -Filter *.zip | Select-Object -First 1
+  $r.folder = "$folder"; $r.zip_bytes = $zip.Length
+  $r.folder_bytes = (Get-ChildItem $folder.FullName -Recurse -File | Measure-Object Length -Sum).Sum
+  Copy-Item (Join-Path $folder.FullName 'report.html') (Join-Path $Results 'report-small.html')
+  Copy-Item $zip.FullName (Join-Path $Results 'small.zip')
+  (Invoke-Irkit 'verify-folder' @('verify', $folder.FullName) 1800).expected = 0
+  (Invoke-Irkit 'verify-zip' @('verify', $zip.FullName, '--json') 1800).expected = 0
+  $victim = Get-ChildItem (Join-Path $folder.FullName 'files') -Recurse -File -Filter *.evtx | Sort-Object Length | Select-Object -First 1
+  $bytes = [IO.File]::ReadAllBytes($victim.FullName); $bytes[$bytes.Length - 1] = $bytes[$bytes.Length - 1] -bxor 1
+  [IO.File]::WriteAllBytes($victim.FullName, $bytes)
+  $gone = Get-ChildItem (Join-Path $folder.FullName 'live') -File | Select-Object -First 1
+  Remove-Item $gone.FullName -Force
+  $r = Invoke-Irkit 'verify-tampered' @('verify', $folder.FullName, '--json') 1800
+  $r.expected = 1; $r.changed_file = $victim.Name; $r.removed_file = $gone.Name
+  $r = Invoke-Irkit 'report-again' @('report', $folder.FullName) 120; $r.expected = 0
+  Remove-Item $packDest -Recurse -Force; New-Item -ItemType Directory -Force $packDest | Out-Null
+
+  # 2. The SANS triage with the memory image (over 4 GiB: zip64), encrypted.
+  #    The folder must be gone, the archive must verify with the password
+  #    only, and a wrong password must be refused.
+  $pw = Join-Path $Results 'pw.txt'; $bad = Join-Path $Results 'pw-wrong.txt'
+  Set-Content $pw ("test-" + [guid]::NewGuid().ToString()) -Encoding ASCII
+  Set-Content $bad 'not-the-password' -Encoding ASCII
+  $r = Invoke-Irkit 'pack-triage' @('collect', '-p', 'sans', '-d', $packDest, '--case', 'WIN-PACK', '--examiner', 'agent', '-y', '--json', '--password-file', $pw) 10800
+  $ev = @(Get-Content (Join-Path $Results 'pack-triage.stdout') | Where-Object { $_.Trim() } | ForEach-Object { try { $_ | ConvertFrom-Json } catch {} })
+  $r.finished = $ev | Where-Object { $_.event -eq 'finished' } | Select-Object -Last 1
+  $r.finished_count = @($ev | Where-Object { $_.event -eq 'finished' }).Count
+  $r.error_events = @($ev | Where-Object { $_.event -eq 'error' } | ForEach-Object { $_.message })
+  $r.info = @($ev | Where-Object { $_.event -eq 'info' } | ForEach-Object { $_.message })
+  $r.left_in_dest = @(Get-ChildItem $packDest | ForEach-Object { "$($_.Name) $($_.Length)" })
+  $zip = Get-ChildItem $packDest -Filter *.zip | Select-Object -First 1
+  (Invoke-Irkit 'verify-encrypted' @('verify', $zip.FullName, '--json', '--password-file', $pw) 10800).expected = 0
+  (Invoke-Irkit 'verify-wrong-password' @('verify', $zip.FullName, '--password-file', $bad) 600).expected = 1
+  (Invoke-Irkit 'verify-no-password' @('verify', $zip.FullName) 600 -EmptyStdin).expected = 1
+  Copy-Item $zip.FullName (Join-Path $Results 'triage.zip')
 }
 $summary | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Results 'summary.json') -Encoding UTF8
 $summary | ConvertTo-Json -Depth 8

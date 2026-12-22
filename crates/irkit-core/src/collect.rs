@@ -10,7 +10,11 @@
 //!   events.ndjson   every event of the run, one JSON object per line
 //!   manifest.json   host, selection, every file with SHA-256 and original times
 //!   manifest.json.sha256
+//!   report.html     the manifest as a page to read and print
 //! ```
+//!
+//! With `CollectOptions::pack` the folder is then closed into
+//! `<case>_<host>_<time>.zip` (see `pack`).
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -143,6 +147,8 @@ pub struct CollectOptions {
     pub case: String,
     pub examiner: Option<String>,
     pub tools_dir: PathBuf,
+    /// Close the folder into one archive when the collection ends.
+    pub pack: Option<crate::pack::PackOptions>,
 }
 
 pub fn output_dir_name(case: &str, hostname: &str) -> String {
@@ -597,14 +603,48 @@ pub fn run(
     let bytes = serde_json::to_vec_pretty(&manifest)?;
     let (_, sha) = write_hashed(&out.join("manifest.json"), &bytes)?;
     std::fs::write(out.join("manifest.json.sha256"), format!("{sha}  manifest.json\n"))?;
+    // The report is a view of the manifest: a failure to write it loses no evidence.
+    let report = serde_json::from_slice(&bytes).map(|m| crate::report::render(&m, &sha));
+    if let Err(e) = report.map_err(anyhow::Error::from).and_then(|html| Ok(std::fs::write(out.join("report.html"), html)?)) {
+        emit(Event::Warning { message: format!("report.html not written: {e:#}") });
+    }
 
     let stored = manifest.files.iter().filter(|f| f.stored.is_some()).count()
         + manifest.binaries.iter().map(|b| b.executables).sum::<usize>()
         + manifest.shadow_copies.iter().map(|c| c.stored).sum::<usize>()
         + manifest.live.len()
         + usize::from(manifest.memory.is_some());
-    emit(Event::Finished { output_dir: out.clone(), files: stored, errors, bytes: done, cancelled });
-    Ok(out)
+    let Some(pack) = opts.pack.as_ref().filter(|_| !cancelled) else {
+        emit(Event::Finished { output_dir: out.clone(), files: stored, errors, bytes: done, cancelled });
+        return Ok(out);
+    };
+
+    // The folder is complete: its log ends here, with the collection's own
+    // result, and is closed before the folder goes into the archive. What
+    // packing reports reaches the caller only.
+    emit(Event::Phase { name: "pack".into() });
+    let line = serde_json::to_string(&Event::Finished { output_dir: out.clone(), files: stored, errors, bytes: done, cancelled });
+    if let Ok(line) = line {
+        let _ = writeln!(log, "{line}");
+    }
+    log.flush()?;
+    drop(log);
+    let mut relay = |e: &Event| {
+        // `pack` announces its phase itself; it was already logged and sent.
+        if !matches!(e, Event::Phase { .. }) {
+            on_event(e);
+        }
+    };
+    let (result, errors) = match crate::pack::pack(&out, pack, cancel, &mut relay) {
+        Ok(packed) => (packed.archive, errors),
+        Err(e) => {
+            on_event(&Event::Error { message: format!("{e:#}") });
+            (out, errors + 1)
+        }
+    };
+    let cancelled = cancel.load(Ordering::Relaxed);
+    on_event(&Event::Finished { output_dir: result.clone(), files: stored, errors, bytes: done, cancelled });
+    Ok(result)
 }
 
 /// What happened to one file of a shadow copy.
@@ -1090,6 +1130,7 @@ mod tests {
             case: "CASE 1".into(),
             examiner: None,
             tools_dir: PathBuf::from("/nonexistent"),
+            pack: None,
         };
         let mut events = Vec::new();
         let out = run(&cat, &sel, &plan, &opts, &AtomicBool::new(false), |e| events.push(e.clone())).unwrap();
@@ -1126,6 +1167,7 @@ mod tests {
             case: "P".into(),
             examiner: None,
             tools_dir: PathBuf::from("/nonexistent"),
+            pack: None,
         };
         let out = run(&cat, &sel, &plan, &opts, &AtomicBool::new(false), |_| {}).unwrap();
         let m: serde_json::Value =
@@ -1142,4 +1184,47 @@ mod tests {
             assert_eq!(sha, hash_file(&planned.path).unwrap().1);
         }
     }
+    #[test]
+    fn a_collection_gets_a_report_and_can_end_as_an_encrypted_archive() {
+        let src = tempfile::tempdir().unwrap();
+        let dst = tempfile::tempdir().unwrap();
+        std::fs::write(src.path().join("a.log"), b"hello").unwrap();
+        let yaml = format!(
+            "artifacts:\n  - id: t\n    name: T\n    category: C\n    os: [windows, linux, macos]\n    description: d\n    sources: [{{ path: '{}', mask: '*.log' }}]\n",
+            src.path().display()
+        );
+        let mut cat = Catalog::default();
+        cat.merge_yaml(&yaml).unwrap();
+        let sel = cat.resolve(Os::current(), None, &["t".into()]).unwrap();
+        let plan = crate::plan::build(&cat, &sel, dst.path(), None);
+        let mut opts = CollectOptions {
+            dest: dst.path().to_path_buf(),
+            case: "REPORT".into(),
+            examiner: Some("ana".into()),
+            tools_dir: PathBuf::from("/nonexistent"),
+            pack: None,
+        };
+        let out = run(&cat, &sel, &plan, &opts, &AtomicBool::new(false), |_| {}).unwrap();
+        let html = std::fs::read_to_string(out.join("report.html")).unwrap();
+        assert!(html.contains("Collection report: REPORT") && html.contains("Finished with no failures"));
+        let v = crate::verify::verify(&mut crate::verify::Store::open(&out, None).unwrap(), &out, |_, _, _| {}).unwrap();
+        assert!(v.passed() && v.unlisted.is_empty(), "{v:?}");
+        std::fs::remove_dir_all(&out).unwrap();
+
+        opts.pack = Some(crate::pack::PackOptions { password: Some("pw-for-the-test".into()), keep_folder: false });
+        let mut events = Vec::new();
+        let archive = run(&cat, &sel, &plan, &opts, &AtomicBool::new(false), |e| events.push(e.clone())).unwrap();
+        assert_eq!(archive.extension().and_then(|e| e.to_str()), Some("zip"));
+        assert!(!archive.with_extension("").exists(), "the folder must be gone");
+        assert!(matches!(events.last(), Some(Event::Finished { errors: 0, output_dir, .. }) if *output_dir == archive));
+        assert_eq!(events.iter().filter(|e| matches!(e, Event::Finished { .. })).count(), 1);
+        let mut store = crate::verify::Store::open(&archive, Some("pw-for-the-test")).unwrap();
+        let v = crate::verify::verify(&mut store, &archive, |_, _, _| {}).unwrap();
+        assert!(v.passed() && v.unlisted.is_empty(), "{v:?}");
+        // the log inside the archive ends with the collection's own result
+        let mut log = Vec::new();
+        store.read("events.ndjson", &mut |b| log.extend_from_slice(b)).unwrap().unwrap();
+        assert!(String::from_utf8(log).unwrap().trim_end().lines().last().unwrap().contains("\"event\":\"finished\""));
+    }
+
 }
